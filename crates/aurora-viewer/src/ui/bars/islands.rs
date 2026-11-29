@@ -107,6 +107,8 @@ pub(super) fn slot_ink(p: &Palette, hot: bool, enabled: bool) -> Color32 {
 }
 
 /// An icon button of `SLOT` × `SLOT` at `rect`.
+// Highland: unused, the bug report pill it draws hidden
+#[allow(dead_code)]
 pub(super) fn icon_slot(ui: &mut egui::Ui, p: &Palette, icons: &Icons, rect: Rect, id: Id, icon: &str, enabled: bool) -> egui::Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let resp = ui.interact(rect, id, sense);
