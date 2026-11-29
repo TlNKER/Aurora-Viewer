@@ -190,6 +190,7 @@ impl FontStyle {
         TextEmphasis {
             strong: matches!(self, FontStyle::Bold | FontStyle::BoldItalic),
             italics: matches!(self, FontStyle::Italic | FontStyle::BoldItalic),
+            underline: false,
         }
     }
 }

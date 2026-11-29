@@ -39,6 +39,10 @@ pub struct SecondCameraUi {
     pub framing_changed: bool,
     /// `AURORA_DEMO_SECOND_CAMERA` was looked at (app/second_camera.rs).
     pub demo_done: bool,
+    /// Highland: the picture mirrored, given by the app from the settings;
+    /// `mirror_changed` when its button turned it.
+    pub highland_mirror: bool,
+    pub mirror_changed: bool,
 }
 
 impl SecondCameraUi {
@@ -56,10 +60,14 @@ impl SecondCameraUi {
         }
         let mut reset = false;
         let reset_tip = aurora_i18n::tr!("second-camera-reset");
+        let mut mirror = false;
+        let mirror_tip = aurora_i18n::tr!("highland-second-camera-mirror");
+        let mirrored = self.highland_mirror;
         let work = crate::ui::layout::work_area(ctx);
         let size = egui::vec2(300.0, 380.0);
         let pos = egui::pos2(work.right() - size.x - 24.0, work.top() + 80.0);
         let shown = Floater::new(WINDOW, aurora_i18n::tr!("second-camera-title"), pos, size)
+            .action("flip-horizontal", mirror_tip, &mut mirror)
             .action("restore", reset_tip, &mut reset)
             .flush_body()
             .show(ctx, p, open, |ui| {
@@ -79,10 +87,11 @@ impl SecondCameraUi {
                     );
                     return None;
                 }
-                aurora_render::second_view::paint(ui, rect);
+                aurora_render::second_view::paint_mirrored(ui, rect, mirrored);
                 if response.dragged_by(egui::PointerButton::Primary) {
                     let delta = response.drag_delta();
-                    camera.orbit.drag(delta.x, delta.y);
+                    // Highland: a mirrored picture turns the way it is dragged
+                    camera.orbit.drag(if mirrored { -delta.x } else { delta.x }, delta.y);
                 }
                 if response.hovered() {
                     let wheel = ui.input(|i| i.smooth_scroll_delta.y);
@@ -115,6 +124,10 @@ impl SecondCameraUi {
             .flatten();
         if reset {
             camera.reset();
+        }
+        if mirror {
+            self.highland_mirror = !self.highland_mirror;
+            self.mirror_changed = true;
         }
         shown
     }

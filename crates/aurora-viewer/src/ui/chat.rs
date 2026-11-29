@@ -5,6 +5,8 @@ mod app_links;
 mod blocked;
 pub(crate) use app_links::{group_name as app_link_group_name, take_wanted as take_app_link_wants};
 mod bubbles;
+/// Highland: `*bold*`, `_underlined_` and `/italic/` in chat text.
+pub(crate) mod highland_marks;
 mod call;
 mod channel;
 mod close_all;
@@ -1237,6 +1239,7 @@ fn message_emphasis(kind: ChatKind, italics: bool) -> super::fonts::TextEmphasis
     super::fonts::TextEmphasis {
         italics: italics || kind.volume() == Some(ChatType::Whisper),
         strong: kind.volume() == Some(ChatType::Shout),
+        underline: false,
     }
 }
 
@@ -1754,7 +1757,8 @@ fn line_job(
     if let Some(color) = super::colors::contact_sender_color(line, world) {
         name_fmt.color = color;
     }
-    let text_fmt = message_emphasis(line.kind, emote || ((pill.is_some() || body_only) && line.kind.is_notice())).format(ctx, size, col);
+    let text_emphasis = message_emphasis(line.kind, emote || ((pill.is_some() || body_only) && line.kind.is_notice()));
+    let text_fmt = text_emphasis.format(ctx, size, col);
     // (before the name, after it, body)
     let (before, after, body) = match line.kind {
         ChatKind::System | ChatKind::Invite(_) | ChatKind::InventoryOffer(_) | ChatKind::Payment(_) => ("", "", &line.text[..]),
@@ -1867,6 +1871,14 @@ fn line_job(
             action_marker::reserve_icon(&mut job, size, std::mem::take(&mut lead));
             at += 1;
             lead = 2.0;
+        }
+        // Highland: a text's `*bold*`, `_underlined_` and `/italic/` runs
+        if link.is_none() && highland_marks::any(&piece) {
+            for (run, marks) in highland_marks::runs(&piece) {
+                job.append(run, std::mem::take(&mut lead), marks.apply(text_emphasis).format(ctx, size, col));
+                at += run.chars().count();
+            }
+            continue;
         }
         let n = piece.chars().count();
         job.append(&piece, std::mem::take(&mut lead), fmt);
@@ -2857,7 +2869,12 @@ fn chat_text_all(
     let searched = mark;
     // only a text that has a match is cut into runs
     let mark = mark.filter(|m| !view::find_ci(filtered.as_ref(), m.needle).is_empty());
-    if emote.is_none() && !brackets && mark.is_none() && segs.iter().all(|s| matches!(s, Seg::Text(_))) {
+    if emote.is_none()
+        && !brackets
+        && mark.is_none()
+        && segs.iter().all(|s| matches!(s, Seg::Text(_)))
+        && !highland_marks::any(filtered.as_ref())
+    {
         emoji.rich_text(ui, filtered.as_ref(), size, color, emphasis);
         return;
     }
@@ -2873,6 +2890,12 @@ fn chat_text_all(
         }
         for s in segs {
             match s {
+                // Highland: its `*bold*`, `_underlined_` and `/italic/` runs
+                Seg::Text(t) if highland_marks::any(t) => {
+                    for (run, marks) in highland_marks::runs(t) {
+                        marked_run(ui, emoji, &hide(run), size, color, marks.apply(emphasis), mark);
+                    }
+                }
                 Seg::Text(t) => marked_run(ui, emoji, &hide(t), size, color, emphasis, mark),
                 Seg::Anonym(id) => marked_run(ui, emoji, &world.rlva_anonym_label(id), size, color, emphasis, mark),
                 Seg::Url(u) => web_link(ui, p, u, u, size, emphasis),
@@ -2945,13 +2968,25 @@ fn web_link(ui: &mut egui::Ui, p: &Palette, url: &str, text: &str, size: f32, em
     let k = super::colors::get();
     link_badge(ui, p, url, size);
     let behind = select::atom_begin(ui);
-    let r = ui.add(egui::Link::new(emphasis.rich_text(
-        ui.ctx(),
-        text,
-        size,
-        super::colors::text(k.chat_urls),
-    )));
-    select::atom_end(ui, behind, text, r.rect);
+    // `egui::Link` (widgets/hyperlink.rs, egui 0.37), laid out by
+    // `select::wrapping_label`: a link that wraps is known row by row, for
+    // its selection and for the clicks of what stands before it on its
+    // first row (a compact row's name, #3137)
+    let label = emphasis.rich_text(ui.ctx(), text, size, super::colors::text(k.chat_urls));
+    let (origin, galley, r) = select::wrapping_label(ui, label.into(), ui.wrap_mode(), egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), text));
+    if ui.is_rect_visible(r.rect) {
+        let color = ui.visuals().hyperlink_color;
+        let underline = if r.hovered() || r.has_focus() {
+            egui::Stroke::new(ui.style().interact(&r).fg_stroke.width, color)
+        } else {
+            egui::Stroke::NONE
+        };
+        ui.painter()
+            .add(egui::epaint::TextShape::new(origin, galley.clone(), color).with_underline(underline));
+    }
+    select::atom_end_rows(ui, behind, text, select::row_rects(&galley, origin));
+    let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
     if r.on_hover_text(url).clicked() {
         open_web_link(ui.ctx(), url);
     }
@@ -4323,7 +4358,14 @@ pub fn show(
     open: &mut bool,
 ) -> Vec<ConvAction> {
     let enlarged = st.previews.enlarged();
-    st.previews.lightbox_keys(ctx);
+    // outside, the window's own keys close the picture (in its body, below);
+    // its Ctrl+W comes back here as the window's close key, for the picture
+    // before the window
+    if super::widgets::floater_outside(ctx, egui::Id::unique("conversations")) {
+        st.previews.lightbox_close_key_outside(ctx);
+    } else {
+        st.previews.lightbox_keys(ctx);
+    }
     st.reorder.begin(ctx, world);
     // what the thumbnails' menus asked, drawn with the bars before
     let mut actions = std::mem::take(&mut st.thumbnails.actions);
@@ -4472,6 +4514,14 @@ pub fn show(
     let image_bounds = floater.show(ctx, p, open, |ui| {
         let focus_before = focus_before_body(ui);
         let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+        // In its window outside the viewer's, the enlarged picture is drawn
+        // and closed there: drawn by the viewer's pass, it showed in the
+        // viewer's window (behind a game in gaming mode) while the body
+        // below stayed disabled, grey and deaf (#5034).
+        let outside = ui.ctx().viewport_id() != egui::ViewportId::ROOT;
+        if outside {
+            st.previews.lightbox_keys(ui.ctx());
+        }
         if enlarged {
             ui.disable();
         }
@@ -4494,7 +4544,10 @@ pub fn show(
             if !st.contacts && !minimized {
                 press_focuses_field(ui, focus_before, egui::Id::unique(("conv_input", st.selected)));
             }
-            return bounds;
+            if outside {
+                st.previews.lightbox(ui.ctx(), p, Some(bounds));
+            }
+            return (bounds, outside);
         }
         let h = (ui.available_height() - 6.0).max(140.0);
         ui.horizontal_top(|ui| {
@@ -4644,10 +4697,17 @@ pub fn show(
         if !st.contacts && !minimized {
             press_focuses_field(ui, focus_before, egui::Id::unique(("conv_input", st.selected)));
         }
-        bounds
+        if outside {
+            st.previews.lightbox(ui.ctx(), p, Some(bounds));
+        }
+        (bounds, outside)
     });
     docking::target(ctx, *open && !minimized && image_bounds.is_some());
-    st.previews.lightbox(ctx, p, image_bounds.filter(|_| *open));
+    // (drawn outside above; closed when the window was not drawn)
+    if !image_bounds.is_some_and(|(_, outside)| outside) {
+        st.previews
+            .lightbox(ctx, p, image_bounds.map(|(bounds, _)| bounds).filter(|_| *open));
+    }
     if tear_off {
         actions.push(ConvAction::Contacts(super::contacts::ContactsAction::ToggleTornOff));
     }

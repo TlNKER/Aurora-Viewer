@@ -53,14 +53,22 @@ pub fn target_size(size: egui::Vec2, scale: f32) -> [u32; 2] {
 
 /// The paint callback's marker: the render thread replaces it with a mesh
 /// of the second view's texture.
-struct Region;
+struct Region {
+    /// Highland: drawn left to right reversed (a mirror).
+    mirrored: bool,
+}
 
 /// Show the second view's picture over `rect`. Before the first picture is
 /// drawn (and while the view cannot be drawn) nothing is painted there.
 pub fn paint(ui: &egui::Ui, rect: egui::Rect) {
+    paint_mirrored(ui, rect, false);
+}
+
+/// Highland: `paint`, left to right reversed when `mirrored`.
+pub fn paint_mirrored(ui: &egui::Ui, rect: egui::Rect, mirrored: bool) {
     ui.painter().add(egui::Shape::Callback(egui::PaintCallback {
         rect,
-        callback: Arc::new(Region),
+        callback: Arc::new(Region { mirrored }),
     }));
 }
 
@@ -77,16 +85,19 @@ pub(crate) fn replace(primitives: &mut [egui::ClippedPrimitive], texture: Option
         let egui::epaint::Primitive::Callback(callback) = &primitive.primitive else {
             continue;
         };
-        if callback.callback.downcast_ref::<Region>().is_none() {
+        let Some(region) = callback.callback.downcast_ref::<Region>() else {
             continue;
-        }
+        };
+        let mirrored = region.mirrored;
         let rect = callback.rect;
         match texture {
             Some(texture) if primitive.clip_rect.intersects(rect) => {
                 let mut mesh = egui::Mesh::with_texture(texture);
+                // Highland: a mirror reads the texture from right to left
+                let (left, right) = if mirrored { (1.0, 0.0) } else { (0.0, 1.0) };
                 mesh.add_rect_with_uv(
                     rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Rect::from_min_max(egui::pos2(left, 0.0), egui::pos2(right, 1.0)),
                     egui::Color32::WHITE,
                 );
                 primitive.primitive = egui::epaint::Primitive::Mesh(mesh);

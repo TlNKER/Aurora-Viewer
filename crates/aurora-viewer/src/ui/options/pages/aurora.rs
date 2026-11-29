@@ -341,6 +341,14 @@ pub fn page(cx: &mut Cx, tab: usize) {
                 tr!("ui-options-aurora-pay-classic"),
                 &field!(classic_pay_window),
             );
+            let classic_pay = cx.s.classic_pay_window;
+            cx.subs(classic_pay, |cx| {
+                cx.toggle(
+                    tr!("ui-options-aurora-pay-contactless"),
+                    tr!("ui-options-aurora-pay-contactless-help"),
+                    &field!(pay_contactless),
+                );
+            });
             look(
                 cx,
                 tr!("money-tracker-title"),
@@ -458,6 +466,12 @@ pub fn page(cx: &mut Cx, tab: usize) {
                     tr!("ui-options-aurora-bars-islands"),
                     tr!("ui-options-aurora-bars-classic"),
                     &field!(classic_bars),
+                );
+                // Highland: *bold*, _underlined_ and /italic/ chat text
+                cx.toggle(
+                    tr!("highland-chat-marks"),
+                    tr!("highland-chat-marks-help"),
+                    &field!(highland_chat_marks),
                 );
                 // Highland: the tab Ctrl+O opens the Appearance window on
                 cx.choice(

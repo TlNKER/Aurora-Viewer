@@ -137,6 +137,13 @@ impl Shot {
     }
 }
 
+/// Highland: Back is a rear-view camera: `REAR_DISTANCE` behind the head,
+/// looking backwards (the world behind, not the avatar), through a wider
+/// lens; the drag turns it, the wheel takes it nearer or farther.
+pub const HIGHLAND_REAR_VIEW: bool = true;
+const REAR_DISTANCE: f32 = 2.0;
+const REAR_FOV: f32 = 60.0;
+
 /// The shot of `framing`, turned by `orbit`, for a picture `aspect` wide
 /// over high.
 pub fn shot(subject: &Subject, framing: Framing, orbit: Orbit, aspect: f32) -> Shot {
@@ -145,6 +152,17 @@ pub fn shot(subject: &Subject, framing: Framing, orbit: Orbit, aspect: f32) -> S
     let aspect = aspect.max(0.1);
     // the body's front, flat: a bowing avatar keeps a level camera
     let front = Vec3::new(subject.facing.x, subject.facing.y, 0.0).normalize_or(Vec3::X);
+    if HIGHLAND_REAR_VIEW && framing == Framing::Back {
+        let back = glam::Quat::from_rotation_z(orbit.yaw) * -front;
+        let pitch = orbit.pitch.clamp(PITCH_MIN, PITCH_MAX);
+        let look = back * pitch.cos() - Vec3::Z * pitch.sin();
+        let eye = subject.head + back * REAR_DISTANCE * orbit.zoom;
+        return Shot {
+            eye,
+            target: eye + look,
+            fov_y: REAR_FOV.to_radians(),
+        };
+    }
     let (target, height) = match framing {
         Framing::Face => (subject.eyes.unwrap_or(subject.head + Vec3::Z * 0.06), FACE_HEIGHT),
         Framing::Body | Framing::Back => {

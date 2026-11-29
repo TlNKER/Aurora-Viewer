@@ -116,7 +116,11 @@ impl Interface {
 
     fn hide_keep(&self) -> super::widgets::HideKeep {
         if self.mouselook_pushed {
-            if self.hidden {
+            if self.immersive {
+                // Highland: mouselook from immersive mode keeps the second
+                // camera (`widgets::window_hidden`)
+                super::widgets::HideKeep::HighlandSecondCamera
+            } else if self.hidden {
                 super::widgets::HideKeep::None
             } else {
                 super::widgets::HideKeep::Mouselook

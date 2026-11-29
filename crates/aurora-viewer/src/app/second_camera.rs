@@ -13,7 +13,10 @@ impl App {
             Some(Unavailable::NoAvatar)
         } else if self.world.rlva.second_camera_blocked() {
             Some(Unavailable::Restricted)
-        } else if self.camera.first_person_view() {
+        } else if self.camera.first_person_view()
+            // Highland: the rear view shows the world behind, not the avatar
+            && !(crate::camera::second::HIGHLAND_REAR_VIEW && self.second_camera.framing == crate::camera::second::Framing::Back)
+        {
             Some(Unavailable::Mouselook)
         } else {
             None
@@ -103,9 +106,15 @@ impl App {
             return;
         }
         let unavailable = self.second_camera_unavailable();
+        self.second_camera_ui.highland_mirror = self.settings.highland_second_camera_mirror;
         self.second_camera_picture =
             self.second_camera_ui
                 .show(ctx, p, &mut self.panels.second_camera, &mut self.second_camera, unavailable);
+        // Highland: the mirror turned with its button
+        if std::mem::take(&mut self.second_camera_ui.mirror_changed) {
+            self.settings.highland_second_camera_mirror = self.second_camera_ui.highland_mirror;
+            self.settings.save();
+        }
         if std::mem::take(&mut self.second_camera_ui.framing_changed) {
             self.settings.second_camera_framing = self.second_camera.framing;
             self.settings.save();
