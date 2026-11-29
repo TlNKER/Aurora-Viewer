@@ -5948,7 +5948,7 @@ impl App {
                         .rlva_allows_command(&NetCommand::OneShotControl(control::STAND_UP), uuid::Uuid::nil());
                 if !held {
                     // Highland: opening it, the tab chosen in Preferences ›
-                    // Highland › World and interface (Outfit gallery or Outfits)
+                    // Highland › Windows (Outfit gallery or Outfits)
                     if !self.panels.appearance {
                         let tab = if self.settings.highland_ctrl_o_gallery { 0 } else { 1 };
                         self.appearance_ui.open(tab, false);

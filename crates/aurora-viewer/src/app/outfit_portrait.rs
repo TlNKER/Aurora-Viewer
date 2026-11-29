@@ -21,6 +21,10 @@
 //! without this window: they turn it from one outfit to the next, take its
 //! photo and save it, and end it once the batch stops.
 
+
+/// Highland: the photo of an outfit taken whatever is worn (the shutter
+/// never waits for the outfit to be put on).
+const HIGHLAND_ANY_OUTFIT: bool = true;
 use super::App;
 use super::snapshot::Purpose;
 use crate::snapshot::isolate::{Isolation, Mode};
@@ -496,7 +500,8 @@ impl App {
             preview: s.preview.as_ref(),
             shot: s.shot.as_ref().map(|shot| &shot.texture),
             current: self.ui_images.get(&image).filter(|_| !image.is_nil()),
-            worn: base == Some(s.outfit),
+            // Highland: any outfit can have its photo taken, worn or not
+            worn: HIGHLAND_ANY_OUTFIT || base == Some(s.outfit),
             previous: s
                 .previous
                 .map(|p| p.and_then(|id| inv.folders.get(&id)).map(|f| f.info.name.as_str())),

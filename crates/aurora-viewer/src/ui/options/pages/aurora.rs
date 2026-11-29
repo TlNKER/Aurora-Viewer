@@ -384,6 +384,16 @@ pub fn page(cx: &mut Cx, tab: usize) {
                 );
                 cx.greyed(false);
             });
+            // Highland: the tab Ctrl+O opens the Appearance window on
+            cx.wide().choice(
+                tr!("highland-ctrl-o-opens"),
+                tr!("highland-ctrl-o-opens-help"),
+                &field!(highland_ctrl_o_gallery),
+                &[
+                    (false, tr!("ui-appearance-outfits"), true),
+                    (true, tr!("ui-appearance-outfit-gallery"), false),
+                ],
+            );
         }),
         1 => {
             cx.group(tr!("ui-options-aurora-in-the-world"), |cx| {
@@ -472,16 +482,6 @@ pub fn page(cx: &mut Cx, tab: usize) {
                     tr!("highland-chat-marks"),
                     tr!("highland-chat-marks-help"),
                     &field!(highland_chat_marks),
-                );
-                // Highland: the tab Ctrl+O opens the Appearance window on
-                cx.choice(
-                    tr!("highland-ctrl-o-opens"),
-                    tr!("highland-ctrl-o-opens-help"),
-                    &field!(highland_ctrl_o_gallery),
-                    &[
-                        (false, tr!("ui-appearance-outfits"), true),
-                        (true, tr!("ui-appearance-outfit-gallery"), false),
-                    ],
                 );
                 look(
                     cx,

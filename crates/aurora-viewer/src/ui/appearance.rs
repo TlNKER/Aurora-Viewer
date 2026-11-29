@@ -803,12 +803,9 @@ fn sensed_row(
     hint: Option<&str>,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), super::inventory::AURORA_ROW_HEIGHT), sense);
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            ui.visuals().window_corner_radius,
-            if selected { p.violet.gamma_multiply(0.25) } else { p.raised },
-        );
+    let lit = (selected || response.hovered()).then(|| if selected { p.violet.gamma_multiply(0.25) } else { p.raised });
+    if let Some(fill) = lit {
+        ui.painter().rect_filled(rect, ui.visuals().window_corner_radius, fill);
     }
     let name = super::inventory::item_icon(it.asset_type, it.inv_type, it.flags);
     let color = super::inventory::item_icon_color(it.asset_type, it.inv_type, p);
@@ -827,8 +824,9 @@ fn sensed_row(
     } else {
         format!("{shown} {desc}")
     };
-    // The worn tag follows the name, as in the inventory's rows.
-    let tag_width = worn.map_or(0.0, |label| widgets::row_tag_width(ui, label) + 6.0);
+    // Highland: the worn tag at the row's right end, over a long name's end
+    // (Aurora's follows the name, as in the inventory's rows)
+    let tag_width = 0.0;
     let font_id = egui::FontId::proportional(12.0);
     let format = if worn.is_some() {
         widgets::bold_format(ui, font_id, p.ink)
@@ -848,8 +846,23 @@ fn sensed_row(
         painter.galley(pos + offset, galley.clone(), p.ink);
     }
     painter.galley(pos, galley, p.ink);
+    let _ = name_end;
     if let Some(label) = worn {
-        widgets::paint_row_tag(ui, p, label, true, name_end + 6.0, rect.center().y);
+        let left = (rect.right() - 6.0 - widgets::row_tag_width(ui, label)).max(rect.left() + 25.0);
+        // the window's ground under it (and the row's light), hiding the name
+        let back = egui::Rect::from_min_max(egui::pos2(left - 6.0, rect.top()), rect.right_bottom());
+        let r = ui.visuals().window_corner_radius;
+        let corners = egui::CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: r.ne,
+            se: r.se,
+        };
+        ui.painter().rect_filled(back, corners, ui.visuals().window_fill);
+        if let Some(fill) = lit {
+            ui.painter().rect_filled(back, corners, fill);
+        }
+        widgets::paint_row_tag(ui, p, label, true, left, rect.center().y);
     }
     let tip = match worn {
         Some(label) => format!("{text} ({label})"),
@@ -1275,14 +1288,15 @@ fn outfit_list(
                     ui.horizontal_wrapped(|ui| {
                         use widgets::{ActionKind, action_button};
                         let size = Vec2::new(0.0, 24.0);
+                        // Highland: Add highlighted, Replace plain
                         for (icon, label, kind, append) in [
                             (
                                 "shirt-filled",
                                 aurora_i18n::tr!("ui-appearance-gallery-replace-your-outfit"),
-                                ActionKind::Primary,
+                                ActionKind::Flat,
                                 false,
                             ),
-                            ("plus", aurora_i18n::tr!("common-add"), ActionKind::Flat, true),
+                            ("plus", aurora_i18n::tr!("common-add"), ActionKind::Primary, true),
                         ] {
                             if action_button(ui, p, icon, label, kind, size).clicked() {
                                 actions.push(if st.outfit_selection.contains(*id) {
