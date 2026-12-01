@@ -1,3 +1,18 @@
+// Original copyright notices of the code this file ports or follows, from the
+// Second Life viewer and Firestorm sources (indra/):
+//   newview/lloutfitgallery.cpp, newview/lloutfitgallery.h,
+//   newview/llwearableitemslist.cpp, newview/llwearableitemslist.h
+//     Copyright (C) 2010-2015, Linden Research, Inc.
+//     originally LGPL 2.1 only
+//   newview/rlvhandler.cpp
+//     Copyright (c) 2009-2018, Kitty Barnett
+//     originally LGPL 2.1
+// Firestorm's changes to these sources: Copyright (C) The Phoenix Firestorm
+// Project, Inc. Translated to Rust and modified by the Aurora Viewer
+// contributors from October 2026 on (dates in the Git history). LGPL 2.1 code
+// is distributed here under GPL-3.0-or-later.
+// See NOTICE.md.
+
 //! The outfit showcase: Aurora's outfit gallery (Fider #447, the mockup the
 //! human chose on 2026-11-10, "B v2 — Vitrine"). A rail of collections (all
 //! outfits, the favorites, those without a picture, the folders of My
@@ -713,25 +728,25 @@ fn hover_actions(ui: &mut egui::Ui, p: &Palette, world: &World, st: &mut Appeara
     {
         actions.push(Action::OutfitPortrait(id));
     }
-    let add = aurora_i18n::tr!("ui-appearance-gallery-add-to-your-outfit");
-    if child
-        .add_enabled_ui(rules.add, |ui| widgets::glass_action_icon(ui, p, "plus", add, side, p.ink))
-        .inner
-        .on_hover_text(add)
-        .clicked()
-        && rules.add
-    {
-        actions.push(Action::Wear(id, true));
-    }
+    // Highland: Add is the highlighted button, Wear (replace) the small one
     let wear = aurora_i18n::tr!("common-wear");
-    let size = Vec2::new(child.available_width(), 30.0);
     if child
-        .add_enabled_ui(rules.replace, |ui| widgets::primary_button_sized(ui, p, wear, size))
+        .add_enabled_ui(rules.replace, |ui| widgets::glass_action_icon(ui, p, "shirt-filled", wear, side, p.ink))
         .inner
+        .on_hover_text(wear)
         .clicked()
         && rules.replace
     {
         actions.push(Action::Wear(id, false));
+    }
+    let add = aurora_i18n::tr!("common-add");
+    let size = Vec2::new(child.available_width(), 30.0);
+    if widgets::action_button_if(&mut child, p, "plus", add, widgets::ActionKind::Primary, size, rules.add)
+        .on_hover_text(aurora_i18n::tr!("ui-appearance-gallery-add-to-your-outfit"))
+        .clicked()
+        && rules.add
+    {
+        actions.push(Action::Wear(id, true));
     }
 }
 
@@ -874,12 +889,13 @@ fn preview_panel(
         // a long Take off goes under Wear and Add rather than out of the panel
         ui.horizontal_wrapped(|ui| {
             let size = Vec2::new(0.0, 30.0);
+            // Highland: Add highlighted, Wear plain
             if action_button_if(
                 ui,
                 p,
                 "shirt-filled",
                 aurora_i18n::tr!("common-wear"),
-                ActionKind::Primary,
+                ActionKind::Flat,
                 size,
                 rules.replace,
             )
@@ -887,7 +903,7 @@ fn preview_panel(
             {
                 actions.push(Action::Wear(id, false));
             }
-            if action_button_if(ui, p, "plus", aurora_i18n::tr!("common-add"), ActionKind::Flat, size, rules.add).clicked() {
+            if action_button_if(ui, p, "plus", aurora_i18n::tr!("common-add"), ActionKind::Primary, size, rules.add).clicked() {
                 actions.push(Action::Wear(id, true));
             }
             if rules.current {

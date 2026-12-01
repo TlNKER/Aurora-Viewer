@@ -74,7 +74,11 @@ fn dictionaries() {
 /// release must not ship without its icon again.
 fn windows_resources() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("Cargo supplies CARGO_MANIFEST_DIR");
-    let icon = Path::new(&manifest).join("../../assets/branding/highland.ico");
+    // Highland: the DLSS build (highland-dlss.exe) has its own icon, the
+    // logo with a DLSS badge
+    let dlss = std::env::var_os("CARGO_FEATURE_DLSS").is_some();
+    let icon_name = if dlss { "highland-dlss.ico" } else { "highland.ico" };
+    let icon = Path::new(&manifest).join("../../assets/branding").join(icon_name);
     println!("cargo:rerun-if-changed={}", icon.display());
 
     let display = std::env::var("DEP_AURORA_VERSION_DISPLAY").expect("aurora-version's build script supplies the version");
@@ -89,8 +93,8 @@ fn windows_resources() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon(&icon.to_string_lossy())
         .set("ProductName", "Highland")
-        .set("FileDescription", "Highland")
-        .set("OriginalFilename", "Highland.exe")
+        .set("FileDescription", if dlss { "Highland DLSS" } else { "Highland" })
+        .set("OriginalFilename", if dlss { "highland-dlss.exe" } else { "Highland.exe" })
         .set("ProductVersion", &display)
         .set("FileVersion", &display)
         .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed)
