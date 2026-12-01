@@ -217,7 +217,20 @@ pub fn tree(inv: &Inventory, needle: &str, sort: Sort, order: Order) -> Vec<Entr
         let walk = Walk { inv, needle, sort, order };
         walk.folder(my, 0, needle.is_empty(), &mut entries);
     }
-    entries
+    // Highland: the starred outfits, wherever they are, at the top
+    let favorite = |e: &Entry| !e.group && inv.folders.get(&e.id).is_some_and(|f| f.info.favorite);
+    let (mut top, rest): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(favorite);
+    for e in &mut top {
+        e.depth = 0;
+    }
+    top.extend(rest);
+    top
+}
+
+/// Highland: whether the outfit `id` is starred (worn as a replacement; the
+/// others are added and taken off).
+pub fn highland_starred(inv: &Inventory, id: Uuid) -> bool {
+    inv.folders.get(&id).is_some_and(|f| f.info.favorite)
 }
 
 struct Walk<'a> {

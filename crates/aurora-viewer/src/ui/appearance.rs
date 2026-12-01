@@ -1316,21 +1316,36 @@ fn outfit_list(
                     ui.horizontal_wrapped(|ui| {
                         use widgets::{ActionKind, action_button};
                         let size = Vec2::new(0.0, 24.0);
-                        // Highland: Add highlighted, Replace plain
-                        for (icon, label, kind, append) in [
-                            (
-                                "shirt-filled",
-                                aurora_i18n::tr!("ui-appearance-gallery-replace-your-outfit"),
-                                ActionKind::Flat,
-                                false,
-                            ),
-                            ("plus", aurora_i18n::tr!("common-add"), ActionKind::Primary, true),
-                        ] {
+                        // Highland: a starred outfit replaces (highlighted) or
+                        // adds; the others add (highlighted) or take off
+                        let starred = crate::world::outfit_folders::highland_starred(&world.inventory, *id);
+                        let buttons: &[(&str, &str, ActionKind, Option<bool>)] = if starred {
+                            &[
+                                (
+                                    "shirt-filled",
+                                    aurora_i18n::tr!("ui-appearance-gallery-replace-your-outfit"),
+                                    ActionKind::Primary,
+                                    Some(false),
+                                ),
+                                ("plus", aurora_i18n::tr!("common-add"), ActionKind::Flat, Some(true)),
+                            ]
+                        } else {
+                            &[
+                                ("plus", aurora_i18n::tr!("common-add"), ActionKind::Primary, Some(true)),
+                                ("minus", aurora_i18n::tr!("ui-appearance-gallery-take-off"), ActionKind::Flat, None),
+                            ]
+                        };
+                        for &(icon, label, kind, append) in buttons {
                             if action_button(ui, p, icon, label, kind, size).clicked() {
-                                actions.push(if st.outfit_selection.contains(*id) {
-                                    st.wear_selection(outfits, append)
-                                } else {
-                                    Action::Wear(*id, append)
+                                let selected = st.outfit_selection.contains(*id);
+                                actions.push(match append {
+                                    Some(append) if selected => st.wear_selection(outfits, append),
+                                    Some(append) => Action::Wear(*id, append),
+                                    None if selected => match st.outfit_selection.ordered(outfits).as_slice() {
+                                        [one] => Action::RemoveOutfit(*one),
+                                        many => Action::RemoveOutfits(many.to_vec()),
+                                    },
+                                    None => Action::RemoveOutfit(*id),
                                 });
                             }
                         }

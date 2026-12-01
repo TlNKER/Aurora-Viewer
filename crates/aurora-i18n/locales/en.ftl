@@ -17199,3 +17199,4 @@ sky-rays-moon = Moon
 sky-rays-strength = Ray strength
 sky-rays-fade = Near fade
 sky-rays-samples = Ray samples
+highland-ui-sound-tab-closed = Tab closed

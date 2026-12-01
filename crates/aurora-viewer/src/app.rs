@@ -21866,7 +21866,11 @@ impl App {
                         ui::chat::ConvAction::SendSysinfo(to) => a.sysinfo.push(to),
                         ui::chat::ConvAction::OfferTeleport(id) => a.offer_tp.push(id),
                         ui::chat::ConvAction::ToggleBlock(id) => a.ctx_action = Some(ui::context::CtxAction::ToggleBlock(id)),
-                        ui::chat::ConvAction::Close(id) => self.chat_ui.close_im(&mut self.world, id),
+                        ui::chat::ConvAction::Close(id) => {
+                            // Highland: a conversation's tab closing has its sound
+                            ui::sound_cues::request(&ctx, UiSound::TabClose);
+                            self.chat_ui.close_im(&mut self.world, id)
+                        }
                         ui::chat::ConvAction::CloseAll => {
                             self.chat_ui.request_close_all(&mut self.world, self.settings.confirm_close_all_ims)
                         }

@@ -101,6 +101,9 @@ pub enum UiSound {
     Typing,
     WindowClose,
     WindowOpen,
+    /// Highland: a tab closed (a conversation's, the inventory's): the
+    /// window's close sound with its own line and volume.
+    TabClose,
 }
 
 /// The sounds of the radar's alerts.
@@ -155,7 +158,7 @@ use UiSound as S;
 
 /// Every interface sound, in the order of the preferences list.
 #[rustfmt::skip]
-pub const CATALOG: [Entry; 57] = [
+pub const CATALOG: [Entry; 58] = [
     e!(S::Click, "Click", aurora_i18n::tr!("ui-sound-click-button-pressed"), CLICK, true),
     e!(S::ClickRelease, "ClickRelease", aurora_i18n::tr!("ui-sound-click-button-released"), CLICK, true),
     e!(S::BadKeystroke, "BadKeystroke", aurora_i18n::tr!("ui-sound-key-rejected"), u(0x2ca849ba_2885_4bc3_90ef_d4987a5b983a), true),
@@ -163,6 +166,7 @@ pub const CATALOG: [Entry; 57] = [
     e!(S::HealthReductionM, "HealthReductionM", aurora_i18n::tr!("ui-sound-male-avatar-hurt"), u(0xe057c244_5768_1056_c37e_1537454eeb62), true),
     e!(S::WindowOpen, "WindowOpen", aurora_i18n::tr!("ui-sound-window-opened"), WINDOW_OPEN, true),
     e!(S::WindowClose, "WindowClose", aurora_i18n::tr!("ui-sound-window-closed"), WINDOW_CLOSE, true),
+    e!(S::TabClose, "HighlandTabClose", aurora_i18n::tr!("highland-ui-sound-tab-closed"), WINDOW_CLOSE, true),
     e!(S::ScriptFloaterOpen, "ScriptFloaterOpen", aurora_i18n::tr!("ui-sound-script-dialog-opened"), WINDOW_OPEN, true),
     e!(S::ScriptFloaterClose, "ScriptFloaterClose", aurora_i18n::tr!("ui-sound-script-dialog-closed"), WINDOW_CLOSE, true),
     e!(S::PieMenuAppear, "PieMenuAppear", aurora_i18n::tr!("ui-sound-context-menu-opened"), u(0x8eaed61f_92ff_6485_de83_4dcc938a478e), true),

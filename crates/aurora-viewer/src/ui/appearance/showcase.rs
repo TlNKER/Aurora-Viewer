@@ -696,6 +696,8 @@ fn hover_actions(ui: &mut egui::Ui, p: &Palette, world: &World, st: &mut Appeara
     let locks = world.rlva_wear_locks();
     rules.replace &= locks.folder_allows(id, true);
     rules.add &= locks.folder_allows(id, true);
+    rules.remove &= locks.folder_allows(id, false);
+    let starred = crate::world::outfit_folders::highland_starred(&world.inventory, id);
     let strip = Rect::from_min_max(egui::pos2(picture.left(), picture.bottom() - 42.0), picture.max);
     ui.painter().rect_filled(
         strip.shrink(1.0),
@@ -728,16 +730,28 @@ fn hover_actions(ui: &mut egui::Ui, p: &Palette, world: &World, st: &mut Appeara
     {
         actions.push(Action::OutfitPortrait(id));
     }
-    // Highland: Add is the highlighted button, Wear (replace) the small one
-    let wear = aurora_i18n::tr!("common-wear");
+    // Highland: a starred outfit is worn (replacing); the others are added
+    // (the highlighted button) or taken off (the small minus)
+    let size = Vec2::new(child.available_width(), 30.0);
+    if starred {
+        let wear = aurora_i18n::tr!("common-wear");
+        if widgets::action_button_if(&mut child, p, "shirt-filled", wear, widgets::ActionKind::Primary, size, rules.replace)
+            .clicked()
+            && rules.replace
+        {
+            actions.push(Action::Wear(id, false));
+        }
+        return;
+    }
+    let take_off = aurora_i18n::tr!("ui-appearance-gallery-take-off");
     if child
-        .add_enabled_ui(rules.replace, |ui| widgets::glass_action_icon(ui, p, "shirt-filled", wear, side, p.ink))
+        .add_enabled_ui(rules.remove, |ui| widgets::glass_action_icon(ui, p, "minus", take_off, side, p.ink))
         .inner
-        .on_hover_text(wear)
+        .on_hover_text(take_off)
         .clicked()
-        && rules.replace
+        && rules.remove
     {
-        actions.push(Action::Wear(id, false));
+        actions.push(Action::RemoveOutfit(id));
     }
     let add = aurora_i18n::tr!("common-add");
     let size = Vec2::new(child.available_width(), 30.0);
@@ -889,13 +903,16 @@ fn preview_panel(
         // a long Take off goes under Wear and Add rather than out of the panel
         ui.horizontal_wrapped(|ui| {
             let size = Vec2::new(0.0, 30.0);
-            // Highland: Add highlighted, Wear plain
+            // Highland: a starred outfit's Wear highlighted, the others' Add
+            let starred = crate::world::outfit_folders::highland_starred(inv, id);
+            let (wear_kind, add_kind) =
+                if starred { (ActionKind::Primary, ActionKind::Flat) } else { (ActionKind::Flat, ActionKind::Primary) };
             if action_button_if(
                 ui,
                 p,
                 "shirt-filled",
                 aurora_i18n::tr!("common-wear"),
-                ActionKind::Flat,
+                wear_kind,
                 size,
                 rules.replace,
             )
@@ -903,7 +920,7 @@ fn preview_panel(
             {
                 actions.push(Action::Wear(id, false));
             }
-            if action_button_if(ui, p, "plus", aurora_i18n::tr!("common-add"), ActionKind::Primary, size, rules.add).clicked() {
+            if action_button_if(ui, p, "plus", aurora_i18n::tr!("common-add"), add_kind, size, rules.add).clicked() {
                 actions.push(Action::Wear(id, true));
             }
             if rules.current {

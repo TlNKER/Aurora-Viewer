@@ -392,7 +392,13 @@ pub(crate) fn input(ui: &egui::Ui, st: &mut InventoryUi, prefs: &InventoryPrefer
                     open(st, prefs, folder, true);
                 }
             }
-            Command::CloseTab => close(st, prefs, st.tabs.active),
+            Command::CloseTab => {
+                // Highland: the tab's close sound
+                if st.tabs.list.len() >= 2 {
+                    crate::ui::sound_cues::request(ui.ctx(), crate::ui_sound::UiSound::TabClose);
+                }
+                close(st, prefs, st.tabs.active)
+            }
             Command::NextTab => cycle(st, prefs, true),
             Command::PreviousTab => cycle(st, prefs, false),
             _ => {}
@@ -568,6 +574,8 @@ pub(crate) fn strip(
         (None, _) => st.tabs.hover = None,
     }
     if let Some(index) = closing {
+        // Highland: the tab's close sound
+        crate::ui::sound_cues::request(ui.ctx(), crate::ui_sound::UiSound::TabClose);
         close(st, prefs, index);
     } else if let Some(index) = wanted {
         switch(st, prefs, index);
