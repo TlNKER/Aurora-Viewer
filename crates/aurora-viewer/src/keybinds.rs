@@ -500,6 +500,8 @@ pub enum Action {
     /// Highland: ray tracing on or off (Alt+S; the name kept from when it
     /// turned the shadows off or on at Low, so saved shortcuts stay).
     HighlandShadows,
+    /// Highland: Ctrl+R opens or closes the second camera.
+    HighlandSecondCamera,
     /// Me › Exit (File.Quit, Ctrl+Q).
     Quit,
     Gestures,
@@ -955,6 +957,7 @@ pub fn sections() -> &'static Vec<(&'static str, Vec<(Action, &'static str)>)> {
                     (Action::HighlandImmersive, aurora_i18n::tr!("ui-bars-immersive")),
                     (Action::HighlandPoseStand, aurora_i18n::tr!("toolbar-command-pose-stand")),
                     (Action::HighlandShadows, aurora_i18n::tr!("highland-keybind-shadows")),
+                    (Action::HighlandSecondCamera, aurora_i18n::tr!("highland-keybind-second-camera")),
                     (Action::ToggleUiFeature, aurora_i18n::tr!("keybinds-ui-feature")),
                     (Action::HoverTips, aurora_i18n::tr!("ui-options-hover-tips")),
                     (Action::Import, aurora_i18n::tr!("keybinds-import-files")),
@@ -1389,7 +1392,8 @@ impl KeyBindings {
             (Action::StopMoving, [k(K::Space), None]),
             (Action::Fly, [k(K::Home), k(K::KeyF)]),
             (Action::FlyOverride, [kalt(K::KeyV, true, false), None]),
-            (Action::AlwaysRun, [kmod(K::KeyR, true, false), None]),
+            // Highland: Ctrl+R is the second camera's
+            (Action::AlwaysRun, [None, None]),
             // Highland: no shortcut (was Ctrl+Alt+P)
             (Action::MoveLock, [None, None]),
             (Action::MovementEnhancer, [kalt(K::KeyM, true, false), None]),
@@ -1458,6 +1462,7 @@ impl KeyBindings {
             (Action::HighlandPoseStand, [kalt(K::KeyP, false, false), None]),
             // Highland: Alt+S turns ray tracing on or off
             (Action::HighlandShadows, [kalt(K::KeyS, false, false), None]),
+            (Action::HighlandSecondCamera, [kmod(K::KeyR, true, false), None]),
             (Action::Quit, [kmod(K::KeyQ, true, false), None]),
             (Action::TextureLibrary, [kmod(K::Space, true, false), None]),
             (Action::IkEdit, [kmod(K::KeyK, true, false), None]),
@@ -2072,6 +2077,7 @@ impl KeyBindings {
                 Action::MoveLock => kalt(KeyCode::KeyP, true, false),
                 Action::DoubleClickTeleport => kmod(KeyCode::KeyD, true, true),
                 Action::Phototools => kalt(KeyCode::KeyP, false, false),
+                Action::AlwaysRun => kmod(KeyCode::KeyR, true, false),
                 _ => continue,
             };
             for slot in b.iter_mut() {
@@ -2085,6 +2091,12 @@ impl KeyBindings {
             && b.iter().all(Option::is_none)
         {
             b[0] = kmod(KeyCode::Enter, true, false);
+        }
+        // Highland: Ctrl+R opens the second camera (Always run gave it up)
+        if let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == Action::HighlandSecondCamera)
+            && b.iter().all(Option::is_none)
+        {
+            b[0] = kmod(KeyCode::KeyR, true, false);
         }
         self
     }

@@ -141,7 +141,7 @@ impl Shot {
 /// looking backwards (the world behind, not the avatar), through a wider
 /// lens; the drag turns it, the wheel takes it nearer or farther.
 pub const HIGHLAND_REAR_VIEW: bool = true;
-const REAR_DISTANCE: f32 = 2.0;
+const REAR_DISTANCE: f32 = 2.5;
 const REAR_FOV: f32 = 60.0;
 
 /// The shot of `framing`, turned by `orbit`, for a picture `aspect` wide

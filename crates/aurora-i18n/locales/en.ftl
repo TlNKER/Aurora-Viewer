@@ -16706,6 +16706,7 @@ highland-group-image = Custom image (only you see it)
 highland-group-image-choose = Choose an image…
 highland-group-image-remove = Use the group's own image
 highland-keybind-shadows = Ray tracing on / off
+highland-keybind-second-camera = Second camera on / off
 highland-add-to-all-outfits = Add to all outfits
 highland-second-camera-mirror = Mirror the picture
 highland-chat-marks = Bold, underline and italics in chat

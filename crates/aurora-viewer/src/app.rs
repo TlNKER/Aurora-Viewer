@@ -6331,6 +6331,14 @@ impl App {
             }
             // Highland: ½ turns immersive mode on or off
             Action::HighlandImmersive => self.toggle_immersive(),
+            // Highland: Ctrl+R opens or closes the second camera
+            Action::HighlandSecondCamera => {
+                if self.panels.second_camera {
+                    self.panels.second_camera = false;
+                } else {
+                    ui::widgets::open_floater(&self.egui_ctx, ui::second_camera::WINDOW, &mut self.panels.second_camera);
+                }
+            }
             // Highland: Alt+P opens or closes the pose stand
             Action::HighlandPoseStand => ui::widgets::toggle_floater(
                 &self.egui_ctx,
