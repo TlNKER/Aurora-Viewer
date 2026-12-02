@@ -21,6 +21,7 @@ pub const HIDEABLE: &[(&str, Option<i32>)] = &[
     ("Clothing", Some(5)),
     ("Current Outfit", Some(46)),
     ("Favorites", Some(23)),
+    ("Gestures", Some(21)),
     ("Landmarks", Some(3)),
     ("Marketplace Listings", Some(53)),
     ("My Outfits", Some(48)),

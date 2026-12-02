@@ -906,6 +906,32 @@ impl Inventory {
         self.item_count() + self.folders.len()
     }
 
+    /// Highland: your own inventory's (items, folders), the Library's left
+    /// out; worked out again only when the inventory changes.
+    pub fn highland_own_counts(&self) -> (usize, usize) {
+        use std::cell::Cell;
+        thread_local! {
+            static CACHE: Cell<Option<((u64, usize, usize), (usize, usize))>> = const { Cell::new(None) };
+        }
+        let key = (self.generation, self.items.len(), self.folders.len());
+        if let Some((k, counts)) = CACHE.with(Cell::get)
+            && k == key
+        {
+            return counts;
+        }
+        let (mut lib_items, mut lib_folders) = (0, 0);
+        for f in self.folders.values().filter(|f| f.library) {
+            lib_folders += 1;
+            lib_items += f.items.len();
+        }
+        let counts = (
+            self.item_count().saturating_sub(lib_items),
+            self.folders.len().saturating_sub(lib_folders),
+        );
+        CACHE.with(|c| c.set(Some((key, counts))));
+        counts
+    }
+
     /// AIS deletions remove descendants too; retain no stale search results.
     pub fn remove(&mut self, ids: &[Uuid]) {
         let mut removed: HashSet<_> = ids.iter().copied().collect();

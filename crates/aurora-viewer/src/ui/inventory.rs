@@ -2363,8 +2363,9 @@ fn reveal_clicked_row(ui: &egui::Ui, row: &egui::Response, st: &mut InventoryUi,
 fn count_tooltip(inv: &Inventory) -> String {
     aurora_i18n::tr!(
         "inventory-count-tooltip",
-        items = aurora_i18n::integer(inv.item_count() as i64),
-        folders = aurora_i18n::integer(inv.folders.len() as i64)
+        // Highland: the Library's left out
+        items = aurora_i18n::integer(inv.highland_own_counts().0 as i64),
+        folders = aurora_i18n::integer(inv.highland_own_counts().1 as i64)
     )
 }
 

@@ -226,7 +226,9 @@ pub fn demo_place(ctx: &egui::Context, frame: u64) {
 
 /// The count after the title: the number alone at the narrow width.
 pub fn item_count(inv: &Inventory, layout: Layout) -> String {
-    let count = inv.total_count();
+    // Highland: your own inventory's count, the Library's left out
+    let (items, folders) = inv.highland_own_counts();
+    let count = items + folders;
     let number = aurora_i18n::integer(count as i64);
     if layout == Layout::Compact {
         number
