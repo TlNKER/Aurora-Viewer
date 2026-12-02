@@ -905,11 +905,41 @@ impl Glow {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct TaaU {
-    inv_view_proj: [[f32; 4]; 4],
-    prev_view_proj: [[f32; 4]; 4],
+    /// This frame's clip space, without the jitter, to the last frame's
+    /// (`camera_reproj`).
+    reproj: [[f32; 4]; 4],
     params: [f32; 4],
-    /// x: 1 when the motion vectors move the history (`taa_motion_now`).
+    /// x: 1 when the motion vectors move the history (`taa_motion_now`);
+    /// yz: where the jitter moved the image, in uv (y down).
     motion: [f32; 4],
+}
+
+/// This frame's clip space, without the jitter, to the last frame's (FSR's
+/// `motion_reproj` and the TAA pass's). The inverse and the product are in
+/// f64, so they add no error of their own to the two f32 view-projections.
+fn camera_reproj(prev_vp: Mat4, unjittered_vp: Mat4) -> Mat4 {
+    (prev_vp.as_dmat4() * unjittered_vp.as_dmat4().inverse()).as_mat4()
+}
+
+/// The TAA pass's uniform. Its static path (`fs_taa`: the sky, the water and
+/// what did not move) unprojects the pixel where the jittered sample really
+/// was, `jitter` (in pixels, y down) before the pixel, and moves it by the
+/// camera alone through `reproj`, as FSR's `camera_motion` does: a still
+/// pixel reads its own history. It used to unproject the pixel's centre
+/// through the jittered inverse, which read the history one jitter away, and
+/// a still scene trembled with each frame's sub-pixel offset (#3649). The
+/// motion path's vectors already leave the jitter out.
+fn taa_uniform(reproj: Mat4, reset: bool, world_size: (u32, u32), motion: bool, jitter: glam::Vec2) -> TaaU {
+    TaaU {
+        reproj: reproj.to_cols_array_2d(),
+        params: [if reset { 1.0 } else { 0.0 }, 0.1, world_size.0 as f32, world_size.1 as f32],
+        motion: [
+            if motion { 1.0 } else { 0.0 },
+            jitter.x / world_size.0 as f32,
+            jitter.y / world_size.1 as f32,
+            0.0,
+        ],
+    }
 }
 
 #[repr(C)]
@@ -1028,7 +1058,7 @@ fn finish_encoder(encoder: wgpu::CommandEncoder) -> wgpu::CommandBuffer {
 /// The relative view is then its rotation alone; the translation of `view`
 /// (minus the rotated eye, rounded to those same steps) is left out.
 /// Otherwise the translation left is computed in double precision.
-fn eye_view_proj(proj: Mat4, view: Mat4, eye: Vec3, exact: bool) -> Mat4 {
+pub fn eye_view_proj(proj: Mat4, view: Mat4, eye: Vec3, exact: bool) -> Mat4 {
     let relative = if exact {
         Mat4::from_mat3(glam::Mat3::from_mat4(view))
     } else {
@@ -2443,6 +2473,17 @@ pub(crate) struct Backend {
     rlva_spheres: Option<crate::rlva::Spheres>,
     /// The motion vectors' view (AURORA_DEBUG_MOTION).
     motion_debug: Option<crate::motion_debug::MotionDebug>,
+    /// Frame generation (frame_gen.rs): Preferences › Graphics, or the
+    /// test modes of AURORA_FG_PROTO.
+    frame_gen: Option<crate::frame_gen::FrameGen>,
+    /// Frame generation is not available on this device (not Vulkan).
+    frame_gen_refused: bool,
+    /// The last change of the window's size: frame generation pauses while
+    /// it keeps changing (`frame_gen::resize_settled`).
+    frame_gen_resized: Option<std::time::Instant>,
+    /// Frame generation is off because video memory refused something
+    /// (`frame_gen::memory_settled`), for its message.
+    frame_gen_memory_full: bool,
     rlva_overlays: Option<crate::rlva::overlay::Overlays>,
     rlva_resolution_divisor: u32,
     rlva_scaled: Option<crate::rlva::resolution::Scaled>,
@@ -4771,6 +4812,11 @@ impl Backend {
             // the interface: without the copy it stays off
             log::info!("presentation: the window's images cannot be copied: no DLSS frame generation");
         }
+        // frame generation's pacing thread copies its frames into the swapchain
+        // images on a queue of its own (frame_gen_present.rs)
+        if crate::frame_gen_present::opened() && caps.usages.contains(wgpu::TextureUsages::COPY_DST) {
+            surface_usage |= wgpu::TextureUsages::COPY_DST;
+        }
         let config = wgpu::SurfaceConfiguration {
             usage: surface_usage,
             format,
@@ -4778,12 +4824,22 @@ impl Backend {
             width: width.max(1),
             height: height.max(1),
             present_mode,
-            desired_maximum_frame_latency: 2,
+            // frame generation presents two images a drawn frame: more
+            // images, so that the pacing thread does not wait for the
+            // compositor to give one back (`AURORA_FG_SWAPCHAIN_LATENCY`)
+            desired_maximum_frame_latency: if crate::frame_gen_present::opened() {
+                std::env::var("AURORA_FG_SWAPCHAIN_LATENCY")
+                    .ok()
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(4)
+            } else {
+                2
+            },
             alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
             view_formats: vec![],
         };
         if !external {
-            crate::present::configure(&surface, &device, &config);
+            crate::present::configure_main(&surface, &device, &config);
         }
         // egui's renderer first, while the most video memory is free: its
         // buffers come from wgpu's `create_buffer_init`, which panics on one
@@ -5491,6 +5547,9 @@ impl Backend {
         let cull = GpuCull::new(&device);
         let motion_history = crate::motion_history::MotionHistory::new(&device);
         let motion_debug = crate::motion_debug::asked().then(|| crate::motion_debug::MotionDebug::new(&device, config.format));
+        // (the test modes from the start; the setting's when it is first on)
+        let frame_gen =
+            crate::frame_gen::mode().map(|mode| crate::frame_gen::FrameGen::new(&device, &queue, mode, crate::frame_gen::presents()));
         let impostors = Impostors::new(
             &device,
             &frame_layout,
@@ -5636,6 +5695,10 @@ impl Backend {
             look_thumbs: None,
             rlva_spheres: None,
             motion_debug,
+            frame_gen,
+            frame_gen_refused: false,
+            frame_gen_resized: None,
+            frame_gen_memory_full: false,
             rlva_overlays: None,
             rlva_resolution_divisor: 1,
             rlva_scaled: None,
@@ -8541,6 +8604,10 @@ impl Backend {
     /// try: otherwise a card with room for one set but not two would refuse
     /// every try.
     fn rebuild_targets(&mut self) {
+        // (FSR frame generation's pacing thread ended first: it polls the
+        // device beside this work, `quiet_fsr_fg`; the next frame starts it
+        // again at the targets' new size)
+        self.quiet_fsr_fg();
         // (a renderer waiting for its remake draws no world: its targets
         // stay small and the notice stays, whatever asks for them)
         if self.remake {
@@ -8806,9 +8873,13 @@ impl Backend {
         if width == 0 || height == 0 {
             return;
         }
+        if (width, height) != (self.config.width, self.config.height) {
+            self.frame_gen_resized = Some(std::time::Instant::now());
+        }
         self.config.width = width;
         self.config.height = height;
         if !self.external {
+            self.quiet_fsr_fg();
             self.configure_window();
         }
         self.rebuild_targets();
@@ -8817,6 +8888,12 @@ impl Backend {
     /// Supported MSAA sample counts (besides 1).
     pub fn msaa_supported(&self) -> &[u32] {
         &self.msaa_supported
+    }
+
+    /// This renderer's pipeline cache, for the render thread's scope
+    /// (`render_thread::Host::new`, #5387).
+    pub(crate) fn pipeline_cache(&self) -> crate::pipeline_cache::Captured {
+        crate::pipeline_cache::capture(&self.device)
     }
 
     /// Whether the device can draw the blended faces in the exact order of
@@ -8966,7 +9043,11 @@ impl Backend {
             self.impostors.layout.clone(),
         ];
         let format = self.config.format;
+        // this renderer's cache, kept by the worker: one that outlives it (a
+        // lost device, `Backend::drop`) never takes the next renderer's (#5387)
+        let cache = crate::pipeline_cache::capture(&device);
         let spawned = std::thread::Builder::new().name("aurora-pipelines".into()).spawn(move || {
+            let _cache = crate::pipeline_cache::enter(&cache);
             let [frame, records, tex, shadow, post, bloom, gbuf_layout, impostor] = &layouts;
             let scene = Self::make_pipelines(
                 &device,
@@ -9242,7 +9323,10 @@ impl Backend {
         };
         let started = std::time::Instant::now();
         let (tx, done) = std::sync::mpsc::sync_channel(1);
+        // this renderer's cache, as for `start_pipeline_build`
+        let cache = crate::pipeline_cache::capture(&self.device);
         let spawned = std::thread::Builder::new().name("aurora-ray-tracer".into()).spawn(move || {
+            let _cache = crate::pipeline_cache::enter(&cache);
             // (refused when ray tracing was turned off meanwhile: dropped)
             let _ = tx.send(make());
         });
@@ -9637,7 +9721,22 @@ impl Backend {
         if renew && self.renew_surface() {
             return;
         }
+        self.quiet_fsr_fg();
         self.configure_window();
+    }
+
+    /// FSR frame generation's pacing thread ended before the window's
+    /// swapchain is made again (frame_gen_present.rs): it polls the device
+    /// and presents on a queue of its own, and NVIDIA's driver faulted in a
+    /// poll of it (`vkGetSemaphoreCounterValue`) while the window was
+    /// maximised and its targets were made again beside it. As DLSS
+    /// frame generation's presenter pauses for every wait on the whole
+    /// device (dlss.rs `pause_presenter`). The next frame starts another if
+    /// frame generation is to run.
+    fn quiet_fsr_fg(&mut self) {
+        if let Some(fg) = &mut self.frame_gen {
+            fg.stop_presenting();
+        }
     }
 
     /// The window's surface made again and configured, before DLSS frame
@@ -9654,7 +9753,7 @@ impl Backend {
             }
             return false;
         }
-        crate::present::configure(&self.surface, &self.device, &self.config);
+        crate::present::configure_main(&self.surface, &self.device, &self.config);
         log::info!("presentation: the window's surface made again for DLSS frame generation");
         true
     }
@@ -9735,7 +9834,7 @@ impl Backend {
         if self.fg_presenter_left.is_some() {
             return;
         }
-        crate::present::configure(&self.surface, &self.device, &self.config);
+        crate::present::configure_main(&self.surface, &self.device, &self.config);
     }
 
     /// Linux: sl-ngx's presenter started while frame generation runs, or
@@ -9823,7 +9922,7 @@ impl Backend {
             Err(why) => {
                 log::warn!("DLSS: sl-ngx's presenter did not start ({why:?}): {fallback}");
                 self.fg_present_refused = Some(why);
-                crate::present::configure(&self.surface, &self.device, &self.config);
+                crate::present::configure_main(&self.surface, &self.device, &self.config);
             }
         }
     }
@@ -9844,7 +9943,7 @@ impl Backend {
             if presenter.end() {
                 self.fg = None;
                 drop(presenter);
-                crate::present::configure(&self.surface, &self.device, &self.config);
+                crate::present::configure_main(&self.surface, &self.device, &self.config);
             } else {
                 // Streamline's lock not had: the presenter may still read
                 // the ring, which is left to it (`Presenter::end`), and its
@@ -9868,7 +9967,7 @@ impl Backend {
             return false;
         }
         self.fg_presenter_left = None;
-        crate::present::configure(&self.surface, &self.device, &self.config);
+        crate::present::configure_main(&self.surface, &self.device, &self.config);
         true
     }
 
@@ -11434,6 +11533,11 @@ impl Backend {
             // `MainThread::reflex_sleep`)
             #[cfg(all(feature = "dlss", target_os = "linux"))]
             {
+                // (FSR frame generation's pacing thread first, which holds
+                // the window's surface: DLSS's presenter takes it alone)
+                if self.fg_on() {
+                    self.quiet_fsr_fg();
+                }
                 self.sync_fg_presenter();
                 let token = self.fg_presenter.as_mut().and_then(|p| {
                     p.begin(index);
@@ -11528,6 +11632,58 @@ impl Backend {
             // (sl-ngx's presenter could not be stopped: its swapchain may
             // still hold the window, which is not the viewer's to draw to)
             None
+        } else if let Some(target) = {
+            // FSR frame generation with the setting: while TAA or FSR writes
+            // the motion vectors, in the window's own frames (not a photo,
+            // another output or VR), with the window in front (`fg_allowed`,
+            // as DLSS frame generation), and not while the window is being
+            // resized: each new size rebuilds its images and its pacing
+            // thread (about 11 ms on top of the swapchain's own rebuild), on
+            // every frame of a drag. It starts again once the size holds.
+            // The test modes always run.
+            // (a swapchain the pacing thread found out of date: configured
+            // again here, the thread that owns the surface)
+            if crate::present::take_main_outdated() && !self.external {
+                self.quiet_fsr_fg();
+                crate::present::configure_main(&self.surface, &self.device, &self.config);
+            }
+            if crate::frame_gen::mode().is_none() {
+                // (with TAA or FSR: DLSS has its own frame generation)
+                let wanted = self.settings.fsr_fg
+                    && self.fg_allowed
+                    && self.taa.as_ref().is_some_and(|t| t.dlss.is_none())
+                    && !external_output
+                    && !self.external
+                    && !self.vr.state().engaged()
+                    && crate::frame_gen::resize_settled(self.frame_gen_resized, std::time::Instant::now());
+                // and not while video memory is full: it gives its own back
+                let memory = crate::frame_gen::memory_settled(crate::gpu_alloc::full_since(), std::time::Instant::now());
+                if self.settings.fsr_fg && memory == self.frame_gen_memory_full {
+                    self.frame_gen_memory_full = !memory;
+                    if memory {
+                        log::info!("frame generation: video memory refused nothing for a while, on again");
+                    } else {
+                        log::warn!("frame generation: video memory is full, off for now (its images given back)");
+                    }
+                }
+                let wanted = wanted && memory;
+                if wanted && self.frame_gen.is_none() && !self.frame_gen_refused {
+                    self.frame_gen = crate::frame_gen::FrameGen::for_setting(&self.device, &self.queue);
+                    self.frame_gen_refused = self.frame_gen.is_none();
+                }
+                if let Some(fg) = &mut self.frame_gen {
+                    fg.set_enabled(wanted);
+                }
+            }
+            &mut self.frame_gen
+        }
+        .as_mut()
+        .filter(|_| !self.external)
+        .and_then(|fg| fg.present_target(&self.device, &self.queue, &self.surface, &self.config, index))
+        {
+            // frame generation presents it itself, after the
+            // generated frame (frame_gen.rs `present`)
+            Some(FrameTarget::Offscreen(target))
         } else {
             match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Some(FrameTarget::Surface(t)),
@@ -11591,6 +11747,13 @@ impl Backend {
                 if let Some(dlss) = fg_dlss {
                     dlss.fg_end();
                 }
+                stats.presented = true;
+            } else if let Some(fg) = self
+                .frame_gen
+                .as_mut()
+                .filter(|_| snapshot.is_none() && !external_output && !self.external)
+            {
+                fg.present(&self.device, &self.queue, index);
                 stats.presented = true;
             }
             let captured = capture.and_then(|capture| self.read_capture(capture, false));
@@ -11981,14 +12144,15 @@ impl Backend {
             main.tex_lod[0] = crate::fsr::mip_bias(world_size.0, post_size.0);
         }
         {
-            // after the scene moved as a whole, the last frame's camera is
-            // in the old coordinates: the frame counts as still
+            // after the scene moved as a whole or the camera jumped
+            // (`cut_motion_history`), the last frame's camera is in the old
+            // coordinates or another view: the frame counts as still, and TAA
+            // and DLSS drop their history on it
             let (prev_proj, prev_view) = self.prev_motion_view.filter(|_| !self.motion_cut).unwrap_or((f.proj, f.view));
             let eye = Vec3::from_slice(&main.eye[..3]);
             main.motion_vp = eye_view_proj(f.proj, f.view, eye, false).to_cols_array_2d();
             main.motion_prev_vp = eye_view_proj(prev_proj, prev_view, eye, false).to_cols_array_2d();
-            let prev_vp = (prev_proj * prev_view).as_dmat4();
-            main.motion_reproj = (prev_vp * unjittered_vp.as_dmat4().inverse()).as_mat4().to_cols_array_2d();
+            main.motion_reproj = camera_reproj(prev_proj * prev_view, unjittered_vp).to_cols_array_2d();
         }
         if let Some((view, proj)) = air_view {
             main.water_air_vp = air_vp.to_cols_array_2d();
@@ -15746,18 +15910,16 @@ impl Backend {
                 taa.reset = false;
             } else {
                 let w = taa.parity;
-                let prev = self.prev_view_proj.unwrap_or(unjittered_vp);
-                let u = TaaU {
-                    inv_view_proj: (fu.proj * fu.view).inverse().to_cols_array_2d(),
-                    prev_view_proj: prev.to_cols_array_2d(),
-                    params: [
-                        if taa.reset || self.prev_view_proj.is_none() { 1.0 } else { 0.0 },
-                        0.1,
-                        world_size.0 as f32,
-                        world_size.1 as f32,
-                    ],
-                    motion: [if taa_motion_now() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
-                };
+                let u = taa_uniform(
+                    Mat4::from_cols_array_2d(&main.motion_reproj),
+                    // a cut frame reprojects through the identity: after a
+                    // camera jump the history is another view, so drop it (as
+                    // DLSS does)
+                    taa.reset || self.prev_view_proj.is_none() || self.motion_cut,
+                    world_size,
+                    taa_motion_now(),
+                    self.taa_jitter,
+                );
                 self.queue.write_buffer(&taa.buffer, 0, bytemuck::bytes_of(&u));
                 {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -16321,6 +16483,44 @@ impl Backend {
         if let Some(scaled) = &self.rlva_scaled {
             scaled.encode(&self.queue, &mut encoder, &surface_view, upscale_sharpen);
             calls.set(calls.get() + 1);
+        }
+
+        // frame generation: the scene before the interface
+        if let Some(fg) = &mut self.frame_gen
+            && snapshot.is_none()
+            && !external_output
+            && self
+                .ui_blur
+                .as_ref()
+                .map_or(surface_tex.texture(), |blur| &blur.source)
+                .usage()
+                .contains(wgpu::TextureUsages::COPY_SRC)
+        {
+            let scene_tex = self.ui_blur.as_ref().map_or(surface_tex.texture(), |blur| &blur.source);
+            fg.encode(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                crate::frame_gen::FrameInputs {
+                    index,
+                    scene: scene_tex,
+                    depth: self.targets.ao_depth.as_ref().map_or(&self.targets.depth_ss, |(_, view)| view),
+                    motion: motion_view(
+                        self.motion_now,
+                        &self.targets,
+                        self.taa.as_ref(),
+                        self.prepass_motion.as_ref().map(|(_, v)| v),
+                    ),
+                    render_size: world_size,
+                    reproj: Mat4::from_cols_array_2d(&main.motion_reproj),
+                    proj: f.proj,
+                    jitter: self.taa_jitter,
+                    reset: self.motion_cut,
+                    camera_pos: f.camera_pos,
+                    view: f.view,
+                    time: f.time,
+                },
+            );
         }
 
         let mut capture = None;
@@ -16978,6 +17178,9 @@ impl Backend {
         self.exposure.after_submit();
         self.histogram.after_submit();
         self.thumbnails.after_submit();
+        if let Some(fg) = &mut self.frame_gen {
+            fg.after_submit();
+        }
         self.drawn_pick.after_submit();
         self.part_pick.after_submit();
         prof.mark("submit");
@@ -17056,6 +17259,17 @@ impl Backend {
             }
             stats.presented = true;
             stats.input_ms = input_at.map(|at| at.elapsed().as_secs_f32() * 1000.0);
+        } else if let Some(fg) = self
+            .frame_gen
+            .as_mut()
+            .filter(|_| snapshot.is_none() && !external_output && !self.external)
+        {
+            fg.present(&self.device, &self.queue, index);
+            stats.presented = true;
+            // (the real image reaches the screen later: the pacing thread's
+            // mean delay added)
+            let added = fg.added_latency_ms();
+            stats.input_ms = input_at.map(|at| at.elapsed().as_secs_f32() * 1000.0 + added);
         }
         if window_frame {
             self.publish_fg_status(if cfg!(windows) { fg_on } else { fg_linux });
@@ -17534,6 +17748,143 @@ mod tests {
         assert_eq!([wet.step[0], wet.step[1]], [wet.uniform[0], wet.uniform[1]]);
         assert!(trail.step[2] >= 0.0);
         assert_eq!([trail.step[0], trail.step[1]], [trail.uniform[0], trail.uniform[1]]);
+    }
+
+    /// The TAA static path (`fs_taa`, its arithmetic redone here on the CPU)
+    /// with `taa_uniform` and `camera_reproj`: a world point drawn at a
+    /// jittered pixel is found in the history where the camera alone moved
+    /// it, within 0.02 px, over 16 jitter phases, for a still camera (its own
+    /// pixel), a camera moving near a surface, one pulling back over water at a
+    /// grazing angle, and one far from the region's origin. The old pairing,
+    /// the pixel's centre through the jittered inverse, misses a still pixel by
+    /// a tenth of a pixel or more (#3649), and identity matrices or the jitter's
+    /// sign flipped miss the moving camera. Only the moving cameras depend on
+    /// the jitter: on the still one the reprojection is the identity. It pins
+    /// the helpers and the arithmetic, through a copy of the shader's lines and
+    /// of the render loop's jitter: which matrices the render loop passes, and a
+    /// change to `taa.wgsl` or to the sign of `taa_jitter` alone, are not
+    /// covered here.
+    #[test]
+    fn taa_static_reprojection_follows_the_camera_from_the_jittered_sample() {
+        use glam::{DMat4, DVec3, DVec4, Vec2};
+        let size = (1920u32, 1080u32);
+        let (w, h) = (f64::from(size.0), f64::from(size.1));
+        let proj = glam::camera::rh::proj::directx::perspective_infinite_reverse(1.0, 16.0 / 9.0, 0.1);
+        let view = |eye: DVec3, at: DVec3| glam::camera::rh::view::look_at_mat4(eye.as_vec3(), at.as_vec3(), Vec3::Z);
+        let dview = |eye: DVec3, at: DVec3| glam::dcamera::rh::view::look_at_mat4(eye, at, DVec3::Z);
+        // uv (y down) and depth of a world point, in f64
+        let project = |vp: DMat4, p: DVec3| {
+            let c = vp * DVec4::new(p.x, p.y, p.z, 1.0);
+            let n = c.truncate() / c.w;
+            (glam::DVec2::new(n.x * 0.5 + 0.5, 0.5 - n.y * 0.5), n.z)
+        };
+        // fs_taa's static path, in f32 as on the GPU
+        let shader = |u: &TaaU, uv: Vec2, depth: f32, flip: f32| {
+            let cur = uv - flip * Vec2::new(u.motion[1], u.motion[2]);
+            let pp = Mat4::from_cols_array_2d(&u.reproj) * glam::Vec4::new(cur.x * 2.0 - 1.0, 1.0 - cur.y * 2.0, depth.max(1e-7), 1.0);
+            let pn = Vec2::new(pp.x, pp.y) / pp.w;
+            uv + Vec2::new(pn.x * 0.5 + 0.5, 0.5 - pn.y * 0.5) - cur
+        };
+        let px = |d: Vec2| (d * Vec2::new(size.0 as f32, size.1 as f32)).length();
+        let d = DVec3::new;
+        // (name, previous eye and target, this frame's eye and target, world points)
+        let cases = [
+            (
+                "still",
+                (d(10.0, 0.0, 2.0), d(11.0, 0.0, 2.0)),
+                (d(10.0, 0.0, 2.0), d(11.0, 0.0, 2.0)),
+                vec![d(12.0, 0.3, 1.8), d(40.0, -5.0, 6.0)],
+            ),
+            (
+                "moving",
+                (d(9.6, 0.1, 2.0), d(10.6, 0.15, 1.98)),
+                (d(10.0, 0.0, 2.0), d(11.0, 0.0, 2.0)),
+                vec![d(11.0, 0.3, 1.9), d(11.5, -0.4, 2.3)],
+            ),
+            (
+                "water",
+                (d(10.0, 0.0, 1.2), d(11.0, 0.0, 1.15)),
+                (d(9.5, 0.0, 1.25), d(10.5, 0.0, 1.2)),
+                vec![d(20.0, 1.0, 0.0), d(60.0, -3.0, 0.0)],
+            ),
+            (
+                "far",
+                (d(249.8, 250.0, 4000.0), d(250.8, 250.0, 4000.0)),
+                (d(250.0, 250.0, 4000.0), d(251.0, 250.0, 4000.0)),
+                vec![d(250.9, 250.1, 3999.9), d(250.7, 249.8, 4000.1)],
+            ),
+        ];
+        for (name, (pe, pa), (ce, ca), points) in cases {
+            let (prev_vp, vp) = (proj * view(pe, pa), proj * view(ce, ca));
+            let (dprev, dcur) = (proj.as_dmat4() * dview(pe, pa), proj.as_dmat4() * dview(ce, ca));
+            let reproj = camera_reproj(prev_vp, vp);
+            let still = name == "still";
+            for i in 1..=16u64 {
+                // the frame's jitter, as the renderer sets `taa_jitter` and moves `proj`
+                let jitter = Vec2::new(halton(i, 2), -halton(i, 3));
+                let shift = Vec3::new(halton(i, 2) * 2.0 / size.0 as f32, halton(i, 3) * 2.0 / size.1 as f32, 0.0);
+                let djittered = DMat4::from_translation(shift.as_dvec3()) * dcur;
+                let u = taa_uniform(reproj, false, size, false, jitter);
+                for &p in &points {
+                    let (uv, depth) = project(djittered, p);
+                    let (uv, depth) = (uv.as_vec2(), depth as f32);
+                    // the point moved by the camera alone, from where it was drawn
+                    let want = uv + (project(dprev, p).0 - project(dcur, p).0).as_vec2();
+                    let miss = px(shader(&u, uv, depth, 1.0) - want);
+                    assert!(miss < 0.02, "{name}, frame {i}: {miss} px");
+                    if still {
+                        assert!(px(want - uv) < 1e-3);
+                        // the old pairing: the pixel's centre through the jittered inverse
+                        let jittered = Mat4::from_translation(shift) * vp;
+                        let n = Vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+                        let wp = jittered.inverse() * glam::Vec4::new(n.x, n.y, depth, 1.0);
+                        let pp = prev_vp * (wp / wp.w);
+                        let old = Vec2::new(pp.x / pp.w * 0.5 + 0.5, 0.5 - pp.y / pp.w * 0.5);
+                        assert!(px(old - want) > 0.1, "{name}, frame {i}: the jittered inverse");
+                    }
+                }
+            }
+            if !still {
+                let (uv, depth) = project(dcur, points[0]);
+                let (uv, depth) = (uv.as_vec2(), depth as f32);
+                let want = uv + (project(dprev, points[0]).0 - project(dcur, points[0]).0).as_vec2();
+                let id = taa_uniform(Mat4::IDENTITY, false, size, false, Vec2::ZERO);
+                assert!(px(shader(&id, uv, depth, 1.0) - want) > 1.0, "{name}: identity");
+            }
+        }
+        // the jitter's sign matters where the camera moves near a surface
+        let (prev_vp, vp) = (
+            proj * view(d(9.6, 0.1, 2.0), d(10.6, 0.15, 1.98)),
+            proj * view(d(10.0, 0.0, 2.0), d(11.0, 0.0, 2.0)),
+        );
+        let dprev = proj.as_dmat4() * dview(d(9.6, 0.1, 2.0), d(10.6, 0.15, 1.98));
+        let dcur = proj.as_dmat4() * dview(d(10.0, 0.0, 2.0), d(11.0, 0.0, 2.0));
+        let u = |i: u64| {
+            taa_uniform(
+                camera_reproj(prev_vp, vp),
+                false,
+                size,
+                false,
+                Vec2::new(halton(i, 2), -halton(i, 3)),
+            )
+        };
+        let p = d(11.0, 0.3, 1.9);
+        let flipped = (1..=16u64)
+            .map(|i| {
+                let shift = glam::DVec3::new(f64::from(halton(i, 2)) * 2.0 / w, f64::from(halton(i, 3)) * 2.0 / h, 0.0);
+                let (uv, depth) = project(DMat4::from_translation(shift) * dcur, p);
+                let (uv, depth) = (uv.as_vec2(), depth as f32);
+                let want = uv + (project(dprev, p).0 - project(dcur, p).0).as_vec2();
+                px(shader(&u(i), uv, depth, -1.0) - want)
+            })
+            .fold(0.0f32, f32::max);
+        assert!(flipped > 0.1, "the jitter's sign flipped: {flipped} px");
+        // a reset frame shows the current frame alone
+        assert_eq!(taa_uniform(Mat4::IDENTITY, true, size, false, Vec2::ZERO).params[0], 1.0);
+        // otherwise it blends with the history, and the motion flag goes through
+        let moving = taa_uniform(Mat4::IDENTITY, false, size, true, Vec2::ZERO);
+        assert_eq!([moving.params[0], moving.motion[0]], [0.0, 1.0]);
+        assert_eq!(taa_uniform(Mat4::IDENTITY, false, size, false, Vec2::ZERO).motion[0], 0.0);
     }
 
     /// The mirror's blended faces: those it does not see left out, the rigged
