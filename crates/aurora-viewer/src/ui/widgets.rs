@@ -1839,8 +1839,10 @@ impl<'a> Floater<'a> {
             window_click_tolerance(&response.response);
             let (pointer, viewport) = ctx.input(|input| (input.pointer.interact_pos(), input.viewport_rect()));
             // A snapped group moves inside the viewer as a block.
+            // Highland: a window dragged to the viewer's edge stays inside,
+            // against the edge (its title bar's button still sends it out)
             if Self::dragged_outside_viewport(
-                tearoff_origin.is_some() && slot.limits.is_none(),
+                HIGHLAND_DRAG_TEAROFF && tearoff_origin.is_some() && slot.limits.is_none(),
                 ctx.dragged_id(),
                 window_id,
                 pointer,
@@ -2649,6 +2651,9 @@ const INSIDE_ICON: &str = "picture-in-picture-filled";
 pub(crate) const OUTSIDE_SIZE: &str = "outside_size";
 /// The floater's position before the tear-off, kept until it returns inside.
 const TEAROFF_RETURN_POS: &str = "tearoff_return_pos";
+
+/// Highland: dragging a window past the viewer's edge leaves it inside.
+const HIGHLAND_DRAG_TEAROFF: bool = false;
 /// The windows that never leave the viewer's. The Dev Toolbox: its tools
 /// read the world under the pointer of the viewer's window and draw over
 /// it.
@@ -2831,6 +2836,19 @@ pub fn hide_windows(ctx: &egui::Context, hide: bool, keep: HideKeep) {
             d.remove::<HiddenWindows>(hidden_windows_id());
         }
     });
+}
+
+/// Highland: the window `id`, kept out of sight since the interface was
+/// hidden, shown again; true when it was.
+pub fn highland_reveal_hidden(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data_mut(|d| {
+        let Some(mut state) = d.get_temp::<HiddenWindows>(hidden_windows_id()) else {
+            return false;
+        };
+        let was = state.ids.remove(&id);
+        d.insert_temp(hidden_windows_id(), state);
+        was
+    })
 }
 
 /// The window `id` (`open` or not, with its `role`) is kept hidden this frame.
@@ -3189,6 +3207,11 @@ fn outside_behind(ctx: &egui::Context, id: &str) -> bool {
 /// ([`outside_behind`]).
 pub fn toggle_floater(ctx: &egui::Context, id: &str, open: &mut bool) {
     shown_with_keyboard(ctx, id);
+    // Highland: an open window the hidden interface (immersive mode) keeps
+    // out of sight shows again, rather than closing unseen
+    if *open && highland_reveal_hidden(ctx, egui::Id::unique(id)) {
+        return;
+    }
     if *open && outside_behind(ctx, id) {
         bring_floater_front(ctx, id);
         return;

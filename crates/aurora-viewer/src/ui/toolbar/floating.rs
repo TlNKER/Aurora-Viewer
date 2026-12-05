@@ -54,6 +54,8 @@ pub fn show(
         let Some(floating) = &drawer.floating else { continue };
         let import = id == IMPORT_BAR;
         let shown = if import { *import_shown } else { floating.shown };
+        // Highland: the import block (Ctrl+U) shows in immersive mode too
+        let hidden = hidden && !import;
         drawers::set_open(ctx, id, shown && !hidden);
         if hidden || !(shown || editing) {
             continue;
