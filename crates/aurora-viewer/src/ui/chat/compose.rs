@@ -206,19 +206,30 @@ pub(super) fn show(
                         // Highland: no recent-emoji arrow or emoji button
                         // (":smile:" codes still work)
                         if !HIGHLAND_SLIM_COMPOSE {
-                            // the recent emojis' arrow, before the emoji button
-                            // (`emoji::recent`): up shows the row, down hides it
+                        // the recent emojis' arrow, before the emoji button
+                        // (`emoji::recent`): up shows the row, down hides
+                        // it; none when Preferences › Chat chooses the
+                        // right click or neither
+                        if st.recent_emojis.arrow_shown() {
                             let (arrow, tip) = st.recent_emojis.arrow();
                             if box_button(ui, p, arrow, tip, false).clicked() {
                                 st.recent_emojis.ask_toggle();
                                 st.conv_focus_request = true;
                             }
-                            let b = box_button(ui, p, "mood-smile-filled", aurora_i18n::tr!("ui-chat-emoji"), st.emoji_open);
-                            emoji_btn = Some(b.rect);
-                            if b.clicked() {
-                                st.emoji_open = !st.emoji_open;
-                                st.gif_open = false;
-                            }
+                        }
+                        let tip = st.recent_emojis.emoji_tip();
+                        let b = box_button(ui, p, "mood-smile-filled", &tip, st.emoji_open);
+                        emoji_btn = Some(b.rect);
+                        // its right click turns the recent emojis' row when
+                        // Preferences › Chat chooses it over the arrow
+                        if b.secondary_clicked() && st.recent_emojis.right_click_toggles() {
+                            st.recent_emojis.ask_toggle();
+                            st.conv_focus_request = true;
+                        }
+                        if b.clicked() {
+                            st.emoji_open = !st.emoji_open;
+                            st.gif_open = false;
+                        }
                         }
                         // shown once a key is entered (Preferences › Chat › GIFs)
                         if st.gifs.usable() {

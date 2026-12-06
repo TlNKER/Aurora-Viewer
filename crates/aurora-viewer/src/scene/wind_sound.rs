@@ -76,6 +76,9 @@ pub fn relative_wind(input: &WindInput) -> Vec3 {
 pub struct WindSound {
     fade: f32,
     audible: bool,
+    /// Highland: the wind's own volume (Preferences › Sound and voice ›
+    /// Interface sounds › Wind), 0..1; none: full.
+    pub highland_volume: Option<f32>,
 }
 
 impl WindSound {
@@ -96,7 +99,9 @@ impl WindSound {
             (self.fade - step).max(0.0)
         };
         if let Some(engine) = engine {
-            engine.set_wind(self.target(input));
+            let mut target = self.target(input);
+            target.gain *= self.highland_volume.unwrap_or(1.0).clamp(0.0, 1.0);
+            engine.set_wind(target);
         }
     }
 

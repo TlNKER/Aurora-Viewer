@@ -372,6 +372,14 @@ fn interface_sounds(cx: &mut Cx) {
             tr!("ui-options-all-interface-sounds-clicks-windows-conversations-l-teleportation-menus"),
             &field!(audio.ui_sounds),
         );
+        // Highland: the wind's whoosh (flying) has its own volume
+        cx.slider(
+            tr!("highland-wind-volume"),
+            tr!("highland-wind-volume-help"),
+            &field!(audio.highland_wind_volume),
+            0..=100,
+            " %",
+        );
         cx.row(
             tr!("ui-options-l-sound-threshold"),
             tr!("ui-options-balance-change-above-which-received-spent-l-sounds-are"),
