@@ -273,12 +273,47 @@ pub fn fill_from_signup(settings: &mut Settings, form: &mut LoginForm, username:
     form.focused = false;
 }
 
+/// Highland: the login screen's (and the loading screens' without a last
+/// view) background is Highland's picture, not the animated aurora.
+pub const HIGHLAND_LOGIN_PICTURE: bool = true;
+const HIGHLAND_LOGIN_BG: &[u8] = include_bytes!("../../../../assets/branding/highland-login-bg.png");
+
+/// Highland's login picture as a texture, loaded once (none if it would not
+/// decode).
+fn highland_login_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new("highland_login_bg");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+        return tex;
+    }
+    let tex = image::load_from_memory(HIGHLAND_LOGIN_BG).ok().map(|img| {
+        let rgba = img.to_rgba8();
+        let size = [rgba.width() as usize, rgba.height() as usize];
+        ctx.load_texture(
+            "highland_login_bg",
+            egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+            egui::TextureOptions::LINEAR,
+        )
+    });
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
 /// Animated aurora background (also behind the loading screens without a
 /// last view).
 pub fn draw_background(ui: &egui::Ui, p: &Palette) {
     let ctx = ui.ctx();
     let rect = ctx.content_rect();
     let painter = ctx.layer_painter(egui::LayerId::background());
+    // Highland: the picture, filling the window (cropped, never stretched)
+    if HIGHLAND_LOGIN_PICTURE && let Some(tex) = highland_login_texture(ctx) {
+        let [w, h] = tex.size();
+        let (w, h) = (w as f32, h as f32);
+        let scale = (rect.width() / w).max(rect.height() / h);
+        let (vw, vh) = (rect.width() / (w * scale), rect.height() / (h * scale));
+        let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), Vec2::new(vw, vh));
+        painter.image(tex.id(), rect, uv, Color32::WHITE);
+        return;
+    }
     let t = ctx.input(|i| i.time) as f32;
     super::aurora_bg::paint(&painter, p, rect, t, 1.0, super::aurora_bg::snow::amount(ctx));
     // slow animation: ~30 images/s are plenty
@@ -637,15 +672,28 @@ fn glass_card<R>(
         // `set_clip_rect`, not `with_clip_rect`, which only narrows the clip.
         let mut spill = behind.0;
         spill.set_clip_rect(ctx.content_rect());
-        spill.set(behind.1, egui::Shape::Vec(lights.clone()));
-        let mut shapes = super::aurora_bg::frosted_pane(
-            p,
-            ctx.content_rect(),
-            ctx.input(|i| i.time) as f32,
-            rect,
-            lights,
-            super::aurora_bg::snow::amount(ctx),
-        );
+        // Highland: no aurora lights spilling over the picture
+        if !HIGHLAND_LOGIN_PICTURE {
+            spill.set(behind.1, egui::Shape::Vec(lights.clone()));
+        }
+        // Highland: over the login picture a plain darker glass, no aurora sky
+        let mut shapes = if HIGHLAND_LOGIN_PICTURE {
+            let alpha = (f32::from(p.panel_alpha) * 0.85) as u8;
+            vec![egui::Shape::rect_filled(
+                rect,
+                0.0,
+                Color32::from_rgba_unmultiplied(p.panel.r(), p.panel.g(), p.panel.b(), alpha),
+            )]
+        } else {
+            super::aurora_bg::frosted_pane(
+                p,
+                ctx.content_rect(),
+                ctx.input(|i| i.time) as f32,
+                rect,
+                lights,
+                super::aurora_bg::snow::amount(ctx),
+            )
+        };
         let top = |height: f32| egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), height));
         if accent {
             shapes.push(strip(top(2.0), &[(0.0, p.violet), (1.0, p.teal)]));
