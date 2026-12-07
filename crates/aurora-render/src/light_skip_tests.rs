@@ -1,7 +1,7 @@
 //! The lighting's shortcuts (common.wgsl `light_skip`, `read_skip`) leave the
 //! image as it is: the production lighting functions, run on the GPU with
 //! and without what the shortcuts leave out.
-use crate::blend_tests::{evaluate, shader_function};
+use crate::blend_tests::{evaluate, frame_accessors, shader_function};
 
 /// The source of the shader struct `name`.
 fn shader_struct(shader: &str, name: &str) -> String {
@@ -114,7 +114,10 @@ fn same(a: vec3<f32>, b: vec3<f32>) -> bool {
     ] {
         source += &shader_function(common, name, &[]);
     }
-    source + &shader_function(common, "light_skip", &["LIGHT_SKIP_OFF"]) + &shader_function(common, "read_skip", &["READ_SKIP_OFF"])
+    source
+        + &shader_function(common, "light_skip", &["LIGHT_SKIP_OFF"])
+        + &shader_function(common, "read_skip", &["READ_SKIP_OFF"])
+        + &frame_accessors(common, &["frame_soft", "frame_light_mode_w"])
 }
 
 /// (angle of the normal from the sun, shadow, third value, grey of the
@@ -242,12 +245,12 @@ fn rule(v: vec4<f32>) -> f32 {
     let base = vec3<f32>(v.w, v.w * 0.5, v.w * 0.25);
     let legacy = v.z < 0.5;
     frame.light_mode = vec4<u32>(0u, 0u, 0u, LIGHT_SKIP_OFF);
-    let whole = shade_pbr(base, 0.0, 0.6, 1.0, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
+    let whole = shade_pbr(base, 0.0, 0.6, 0.6, 1.0, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
     let whole_local = shade_pbr_local;
-    let lit = shade_pbr(base, 0.0, 0.6, 1.0, n, view, vec3<f32>(0.0), 1.0, vec2<f32>(0.0), legacy);
+    let lit = shade_pbr(base, 0.0, 0.6, 0.6, 1.0, n, view, vec3<f32>(0.0), 1.0, vec2<f32>(0.0), legacy);
     frame.light_mode = vec4<u32>(0u);
     lookups = 0u;
-    let skipped = shade_pbr(base, 0.0, 0.6, 1.0, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
+    let skipped = shade_pbr(base, 0.0, 0.6, 0.6, 1.0, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
     var out = 0u;
     if (same(whole, skipped) && same(whole_local, shade_pbr_local)) { out |= 1u; }
     if (same(whole, lit)) { out |= 2u; }
@@ -351,9 +354,9 @@ fn rule(v: vec4<f32>) -> f32 {
         // (the switch read from the input, both times: one copy of
         // shade_pbr, not one compiled for each state)
         frame.light_mode = vec4<u32>(0u, 0u, 0u, which & LIGHT_SKIP_OFF);
-        before = shade_pbr(base, 0.0, 0.6, 1.0, n, view, vec3<f32>(0.0), max(v.y, 0.0), vec2<f32>(0.0), true);
+        before = shade_pbr(base, 0.0, 0.6, 0.6, 1.0, n, view, vec3<f32>(0.0), max(v.y, 0.0), vec2<f32>(0.0), true);
         frame.light_mode = vec4<u32>(0u, 0u, 0u, which & (LIGHT_SKIP_OFF << 1u));
-        after = shade_pbr(base, 0.0, 0.6, 1.0, n, view, vec3<f32>(0.0), max(shadow, 0.0), vec2<f32>(0.0), true);
+        after = shade_pbr(base, 0.0, 0.6, 0.6, 1.0, n, view, vec3<f32>(0.0), max(shadow, 0.0), vec2<f32>(0.0), true);
     }
     var out = 0u;
     if (bad(before)) { out |= 1u; }
@@ -459,12 +462,12 @@ fn rule(v: vec4<f32>) -> f32 {
     // (the switch read from the input, both times: one copy of shade_pbr,
     // not one compiled for each state)
     frame.light_mode = vec4<u32>(0u, 0u, 0u, which & READ_SKIP_OFF);
-    let whole = shade_pbr(base, 0.3, 0.6, 0.9, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
+    let whole = shade_pbr(base, 0.3, 0.6, 0.6, 0.9, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
     let whole_reads = vec2<u32>(sky_reads, ray_reads);
     frame.light_mode = vec4<u32>(0u, 0u, 0u, which & (READ_SKIP_OFF << 1u));
     sky_reads = 0u;
     ray_reads = 0u;
-    let lazy = shade_pbr(base, 0.3, 0.6, 0.9, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
+    let lazy = shade_pbr(base, 0.3, 0.6, 0.6, 0.9, n, view, vec3<f32>(0.0), v.y, vec2<f32>(0.0), legacy);
     var out = 0u;
     if (same(whole, lazy)) { out |= 1u; }
     if (sky_reads == 1u) { out |= 2u; }
@@ -490,7 +493,7 @@ fn rule(v: vec4<f32>) -> f32 {
     let Some(results) = evaluate(&source, &cases) else {
         return;
     };
-    let mut finite = 0;
+    let mut compared = 0;
     for (case, result) in cases.iter().zip(&results) {
         let result = *result as u32;
         let which = case[2] as u32;
@@ -507,13 +510,23 @@ fn rule(v: vec4<f32>) -> f32 {
             pbr,
             "the ray's occlusion, for a face that reflects alone: {case:?}"
         );
-        if result & 16 == 0 {
-            finite += 1;
+        // Only a light made from finite inputs is compared: WGSL lets the
+        // driver assume a shader meets no NaN or infinity, so what one gives
+        // at run time is indeterminate, and NVIDIA's Linux driver (620.85)
+        // turns them into finite values that differ between the two calls
+        // of `shade_pbr`, with and without the shortcut (#5793)
+        if case[0].is_finite() && case[1].is_finite() && case[3].is_finite() {
+            compared += 1;
+            assert_eq!(result & 48, 0, "a light made from finite inputs is finite, both ways: {case:?}");
+            assert_ne!(result & 1, 0, "and the shortcut does not change it: {case:?}");
+        } else if result & 16 == 0 {
             assert_eq!(result & 32, 0, "the shortcut makes no value that is not finite: {case:?}");
-            assert_ne!(result & 1, 0, "nor changes a finite one: {case:?}");
         }
     }
-    assert!(finite >= cases.len() / 8, "finite lights are among the cases: {finite}");
+    assert!(
+        compared >= cases.len() / 8,
+        "lights made from finite inputs are among the cases: {compared}"
+    );
 }
 
 /// A face without a normal, a specular or an emissive map holds the reserved

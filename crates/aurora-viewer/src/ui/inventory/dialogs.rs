@@ -53,16 +53,20 @@ pub(super) fn show(
     }
     // Highland: deleting to the Trash needs no confirmation (deleting for
     // good from the Trash still asks)
-    if let EditDialog::Delete(ids, false) = &dialog {
+    // (as the dialog's Delete button: `delete::plan`, `DeleteRequest`)
+    if let EditDialog::Delete { ids, purge: false, from_places } = &dialog {
         if st.pending.is_some() {
             st.dialog = Some(dialog);
             return;
         }
-        let plan = rules::system(inv, 14)
-            .ok_or_else(|| aurora_i18n::tr!("common-trash-folder-not-found").to_owned())
-            .and_then(|to| rules::move_selection(inv, ids, to, &prefs.protected, &facts.worn));
-        match plan {
-            Ok(change) => actions.push(InvAction::Edit(change)),
+        match super::delete::plan(inv, ids, false, prefs, facts) {
+            Ok(change) => actions.push(InvAction::Delete(Box::new(super::DeleteRequest::with_origin(
+                inv,
+                st,
+                ids,
+                change,
+                *from_places,
+            )))),
             Err(reason) => st.message = reason,
         }
         return;
@@ -77,8 +81,8 @@ pub(super) fn show(
     let mut done = false;
     let title = match &dialog {
         EditDialog::Properties(..) => aurora_i18n::tr!("ui-inventory-dialogs-object-properties"),
-        EditDialog::Delete(_, true) => aurora_i18n::tr!("ui-inventory-dialogs-purge-selection"),
-        EditDialog::Delete(_, false) => aurora_i18n::tr!("ui-inventory-dialogs-delete-selection"),
+        EditDialog::Delete { purge: true, .. } => aurora_i18n::tr!("ui-inventory-dialogs-purge-selection"),
+        EditDialog::Delete { purge: false, .. } => aurora_i18n::tr!("ui-inventory-dialogs-delete-selection"),
         EditDialog::DetachDelete(_) => aurora_i18n::tr!("ui-inventory-dialogs-detach-and-delete"),
         EditDialog::Empty(_) => aurora_i18n::tr!("common-empty-trash"),
         EditDialog::Ungroup(_) => aurora_i18n::tr!("ui-inventory-dialogs-ungroup-folder"),
@@ -92,7 +96,10 @@ pub(super) fn show(
         dialog,
         EditDialog::Discard(_) | EditDialog::CopyEmbedded(..) | EditDialog::SaveEmbedded(_)
     );
-    let confirmation = matches!(dialog, EditDialog::Delete(..) | EditDialog::DetachDelete(_) | EditDialog::Empty(_));
+    let confirmation = matches!(
+        dialog,
+        EditDialog::Delete { .. } | EditDialog::DetachDelete(_) | EditDialog::Empty(_)
+    );
     let window_id = format!(
         "inventory_{}_{}",
         if properties {
@@ -207,7 +214,7 @@ pub(super) fn show(
             }
             // windows of their own (`share`, `replace_links::show`)
             EditDialog::Share(..) | EditDialog::ReplaceLinks(..) => done = true,
-            EditDialog::Delete(ids, purge) => {
+            EditDialog::Delete { ids, purge, from_places } => {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(if ids.len() == 1 {
@@ -259,7 +266,13 @@ pub(super) fn show(
                             if silence {
                                 actions.push(InvAction::StopConfirmingDelete);
                             }
-                            actions.push(InvAction::Delete(Box::new(super::DeleteRequest::new(inv, st, ids, change))));
+                            actions.push(InvAction::Delete(Box::new(super::DeleteRequest::with_origin(
+                                inv,
+                                st,
+                                ids,
+                                change,
+                                *from_places,
+                            ))));
                             done = true;
                         }
                         Err(reason) => st.message = reason,
@@ -403,7 +416,7 @@ pub(super) fn show(
     }
     if open && !done {
         st.dialog = Some(dialog);
-    } else if matches!(dialog, EditDialog::Delete(..)) {
+    } else if matches!(dialog, EditDialog::Delete { .. }) {
         st.delete_dont_ask = false;
     }
 }
@@ -2158,6 +2171,90 @@ mod tests {
         }
     }
 
+    /// #4913: a selection dragged below a long notecard scrolls it, in the
+    /// editable note and in its read-only Markdown view, like LLTextEditor.
+    #[test]
+    fn a_selection_held_below_a_long_notecard_scrolls_it() {
+        use super::super::markdown::View;
+        let body: String = (0..300).map(|i| format!("Line {i} of a long notecard\n")).collect();
+        for view in [View::Classic, View::Markdown] {
+            let ctx = egui::Context::default();
+            crate::theme::Theme::default().apply(&ctx, 1.0);
+            let (inv, mut st) = note_fixture();
+            st.load_document(7, true, &Ok(body.clone().into_bytes()));
+            st.notecard_view = Some(view);
+            let editor = egui::Id::unique(("inventory_document_text", st.ui_id, st.preview.expect("item")));
+            let pane = if view == View::Markdown { editor.with("markdown") } else { editor };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                document_frame(&ctx, &inv, &mut st, vec![]);
+                // the Markdown view shows once its background parse is done
+                if ctx
+                    .data_mut(|d| d.get_temp::<(egui::Rect, egui::Vec2)>(pane.with("test_scroll_geometry")))
+                    .is_some_and(|(view, content)| content.y > view.height() * 2.0)
+                {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{view:?}: the note was not drawn: {:?}",
+                    ctx.data_mut(|d| d.get_temp::<(egui::Rect, egui::Vec2)>(pane.with("test_scroll_geometry")))
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let (view_rect, content) = ctx
+                .data_mut(|d| d.get_temp::<(egui::Rect, egui::Vec2)>(pane.with("test_scroll_geometry")))
+                .expect("scroll area");
+            assert!(content.y > view_rect.height() * 2.0, "{view:?}: the note is longer than its view");
+            let start = view_rect.left_top() + egui::vec2(40.0, 8.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: start,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            document_frame(&ctx, &inv, &mut st, vec![egui::Event::PointerMoved(start)]);
+            document_frame(&ctx, &inv, &mut st, vec![button(true)]);
+            let selection = |ctx: &egui::Context| {
+                egui::TextEdit::load_state(ctx, pane)
+                    .and_then(|state| state.cursor.char_range())
+                    .expect("a selection")
+            };
+            let anchor = selection(&ctx).secondary.index;
+            // Held below the view: the note scrolls and the selection follows.
+            let below = egui::pos2(start.x, view_rect.bottom() + 30.0);
+            document_frame(&ctx, &inv, &mut st, vec![egui::Event::PointerMoved(below)]);
+            let at_edge = selection(&ctx).primary.index;
+            for _ in 0..60 {
+                document_frame(&ctx, &inv, &mut st, vec![]);
+            }
+            let held = selection(&ctx);
+            assert!(
+                held.primary.index.0 > at_edge.0 + 20,
+                "{view:?}: the selection grew past the first view ({at_edge:?} → {:?})",
+                held.primary.index
+            );
+            assert_eq!(held.secondary.index, anchor, "{view:?}: the selection keeps its start");
+            // Released, nothing scrolls any more.
+            document_frame(
+                &ctx,
+                &inv,
+                &mut st,
+                vec![egui::Event::PointerButton {
+                    pos: below,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            let released = selection(&ctx).primary.index;
+            for _ in 0..10 {
+                document_frame(&ctx, &inv, &mut st, vec![]);
+            }
+            assert_eq!(selection(&ctx).primary.index, released, "{view:?}");
+        }
+    }
+
     #[test]
     fn notecard_split_edit_geometry_stays_stable() {
         for scale in [1.0, 1.125, 1.25, 1.5, 2.0] {
@@ -2369,7 +2466,11 @@ mod tests {
         let mut inv = Inventory::default();
         crate::world::inventory::demo::seed(&mut inv, Uuid::from_u128(2));
         let mut st = InventoryUi {
-            dialog: Some(EditDialog::Delete(vec![Uuid::from_u128(8100)], false)),
+            dialog: Some(EditDialog::Delete {
+                ids: vec![Uuid::from_u128(8100)],
+                purge: false,
+                from_places: false,
+            }),
             delete_dont_ask: true,
             ..Default::default()
         };
@@ -2415,10 +2516,11 @@ mod tests {
         let mut inv = Inventory::default();
         crate::world::inventory::demo::seed(&mut inv, Uuid::from_u128(2));
         let mut st = InventoryUi {
-            dialog: Some(EditDialog::Delete(
-                vec![Uuid::from_u128(8100), Uuid::from_u128(8109), Uuid::from_u128(8110)],
-                false,
-            )),
+            dialog: Some(EditDialog::Delete {
+                ids: vec![Uuid::from_u128(8100), Uuid::from_u128(8109), Uuid::from_u128(8110)],
+                purge: false,
+                from_places: false,
+            }),
             ..Default::default()
         };
         let mut output = None;
@@ -2569,7 +2671,11 @@ mod tests {
                 dialog: Some(if empty {
                     EditDialog::Empty(trash)
                 } else {
-                    EditDialog::Delete(vec![Uuid::from_u128(8100)], false)
+                    EditDialog::Delete {
+                        ids: vec![Uuid::from_u128(8100)],
+                        purge: false,
+                        from_places: false,
+                    }
                 }),
                 pending: Some(Uuid::from_u128(1)),
                 ..Default::default()
@@ -2627,7 +2733,11 @@ mod tests {
                 if empty {
                     EditDialog::Empty(trash)
                 } else {
-                    EditDialog::Delete(vec![Uuid::from_u128(8100), Uuid::from_u128(8109)], false)
+                    EditDialog::Delete {
+                        ids: vec![Uuid::from_u128(8100), Uuid::from_u128(8109)],
+                        purge: false,
+                        from_places: false,
+                    }
                 }
             };
             let name = if empty { "Empty Trash" } else { "Delete" };
@@ -2691,6 +2801,64 @@ mod tests {
         }
     }
 
+    #[test]
+    fn delete_origin_preserves_unrelated_selection_only_from_places() {
+        let mut inv = Inventory::default();
+        crate::world::inventory::demo::seed(&mut inv, Uuid::from_u128(2));
+        let deleted = Uuid::from_u128(8100);
+        let selected = Uuid::from_u128(8109);
+
+        for from_places in [false, true] {
+            for confirm_delete in [false, true] {
+                let ctx = egui::Context::default();
+                let mut st = InventoryUi {
+                    selected: Some(selected),
+                    selection: HashSet::from([selected]),
+                    anchor: Some(selected),
+                    ..Default::default()
+                };
+                let prefs = InventoryPreferences {
+                    confirm_delete,
+                    ..Default::default()
+                };
+                let facts = Facts::default();
+                let mut actions = Vec::new();
+
+                if from_places {
+                    super::super::delete::confirm_or_run_from_places(&inv, &mut st, &prefs, &facts, &mut actions, vec![deleted]);
+                } else {
+                    super::super::delete::confirm_or_run(&inv, &mut st, &prefs, &facts, &mut actions, vec![deleted]);
+                }
+
+                if confirm_delete {
+                    assert!(actions.is_empty());
+                    assert!(
+                        matches!(&st.dialog, Some(EditDialog::Delete { ids, purge: false, from_places: origin })
+                        if ids == &[deleted] && *origin == from_places)
+                    );
+
+                    for _ in 0..3 {
+                        assert!(confirmation_pass(&ctx, &inv, &mut st, Vec::new()).is_empty());
+                    }
+
+                    actions.extend(confirmation_pass(&ctx, &inv, &mut st, vec![key(egui::Key::Enter)]));
+                    actions.extend(confirmation_pass(&ctx, &inv, &mut st, Vec::new()));
+                }
+
+                assert!(st.dialog.is_none());
+
+                let [InvAction::Delete(deletion)] = actions.as_slice() else {
+                    panic!("expected exactly one deletion");
+                };
+
+                st.begin_delete(Uuid::from_u128(90), deletion.selection.clone());
+                assert_eq!(st.pending_delete.is_some(), !from_places);
+                assert_eq!(st.selected, Some(selected));
+                assert_eq!(st.selection, HashSet::from([selected]));
+            }
+        }
+    }
+
     /// Tab reaches the buttons (`LLPanel::handleKeyHere`: a focused button
     /// clicks itself on Return). Focus starts on Delete, then Cancel, then
     /// the ignore choice when offered. Purge has no ignore choice.
@@ -2715,7 +2883,11 @@ mod tests {
             }
             let ctx = egui::Context::default();
             let mut st = InventoryUi {
-                dialog: Some(EditDialog::Delete(vec![Uuid::from_u128(8100)], purge)),
+                dialog: Some(EditDialog::Delete {
+                    ids: vec![Uuid::from_u128(8100)],
+                    purge,
+                    from_places: false,
+                }),
                 ..Default::default()
             };
             for _ in 0..3 {
@@ -2742,7 +2914,11 @@ mod tests {
         crate::world::inventory::demo::seed(&mut inv, Uuid::from_u128(2));
         let ctx = egui::Context::default();
         let mut st = InventoryUi {
-            dialog: Some(EditDialog::Delete(vec![Uuid::from_u128(8100)], false)),
+            dialog: Some(EditDialog::Delete {
+                ids: vec![Uuid::from_u128(8100)],
+                purge: false,
+                from_places: false,
+            }),
             ..Default::default()
         };
         for _ in 0..3 {
