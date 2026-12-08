@@ -972,6 +972,12 @@ pub struct Settings {
     /// the new default.
     pub occlusion_culling: bool,
     pub lod_factor: f32,
+    /// Smooth level-of-detail changes (scene/lod_fade.rs, Aurora's own): a
+    /// short dithered cross-fade from an object's old level to its new one,
+    /// and a margin before it takes a coarser one. The Second Life viewer,
+    /// Firestorm and Alchemy swap at once, with no margin. On by default;
+    /// `AURORA_LOD_FADE=0|1` overrides it for a launch.
+    pub smooth_lod: bool,
     /// RenderTreeLODFactor: the detail of Linden trees at a distance; 0 draws
     /// no tree nor grass (scene/tree_detail.rs). Preferences › Graphics
     /// "Trees", 0 to 1 (the Legacy slider starts at 0.125); the levels set
@@ -2055,6 +2061,10 @@ pub struct Settings {
     /// anti-aliasing choice; the file keeps FSR, as for `dlss`. Like `dlss`,
     /// this computer's.
     pub metalfx: bool,
+    /// With MetalFX: it reads FSR's generated reactive mask (experimental,
+    /// off by default; macOS 14.4 and later; aurora-render metalfx.rs). Like
+    /// `metalfx`, this computer's.
+    pub metalfx_reactive: bool,
     /// The model DLSS draws with: 0 NVIDIA's choice per mode, 1 K, 2 L,
     /// 3 M (`aurora_render::DlssModel`). Like `dlss`, this computer's.
     pub dlss_model: u8,
@@ -2949,6 +2959,7 @@ impl Default for Settings {
             far_objects: false,
             occlusion_culling: true,
             lod_factor: 2.0,
+            smooth_lod: true,
             tree_lod_factor: 0.5,
             texture_budget_auto: true,
             texture_budget_mb: 1536,
@@ -3321,6 +3332,7 @@ impl Default for Settings {
             fsr_sharpness: 80,
             dlss: false,
             metalfx: false,
+            metalfx_reactive: false,
             dlss_model: 0,
             dlss_rr: false,
             dlss_fg: false,
@@ -4793,6 +4805,7 @@ impl Settings {
             fsr_sharpness: (self.fsr_sharpness > 0).then(|| self.fsr_sharpness.min(100) as f32 / 100.0),
             dlss: self.dlss,
             metalfx: self.metalfx,
+            metalfx_reactive: self.metalfx_reactive,
             dlss_rr: self.dlss_rr,
             dlss_fg: self.dlss_fg,
             dlss_reflex: aurora_render::DlssReflex::from_index(self.dlss_reflex),
@@ -4816,6 +4829,14 @@ impl Settings {
             },
             hdr: self.hdr_emissive,
             shadow_resolution: self.shadow_params().0,
+            // (with the weather on: off, nothing of the snow is drawn, and
+            // the shadows' atlas, kept for the shelter map alone, was 16
+            // times its size for nothing)
+            shelter_resolution: if self.weather.deep_snow_wanted() && self.weather.in_effect().enabled {
+                2048
+            } else {
+                0
+            },
             projector_shadow_limit: if self.projector_shadows { self.projector_shadow_limit } else { 0 },
             ssao: self.ssao,
             ao_method: if self.ao_method == 1 {
@@ -5601,7 +5622,11 @@ mod tests {
             };
             let t = s.render_settings().rt_tuning;
             let q = Settings::rt_lamp_quality(level);
-            assert_eq!((t.lamp_reuse, t.lamp_denoise), (q.reuse, q.denoise), "{level}");
+            assert_eq!(
+                (t.lamp_reuse, t.lamp_denoise, t.sun_more),
+                (q.reuse, q.denoise, q.sun_more),
+                "{level}"
+            );
             // the lamps' count stays the slider's; the other effects stay on
             assert_eq!(t.lamps, 5, "{level}");
             assert_eq!((t.probes, t.projectors), (s.rt_gi_probes, s.projector_shadows), "{level}");

@@ -74,6 +74,17 @@ pub fn metalfx_support() -> MetalFxSupport {
 pub fn metalfx_wanted(setting: bool) -> bool {
     metalfx::wanted(setting)
 }
+/// MetalFX can read FSR's reactive mask on this Mac (macOS 14.4 and
+/// later): Preferences greys its experimental switch otherwise.
+pub fn metalfx_reactive_supported() -> bool {
+    metalfx::reactive_supported()
+}
+/// MetalFX reads FSR's reactive mask: the setting
+/// (`RenderSettings::metalfx_reactive`), unless `AURORA_METALFX_REACTIVE`
+/// overrides it for this launch, where the system has it (metalfx.rs).
+pub fn metalfx_reactive_wanted(setting: bool) -> bool {
+    metalfx::reactive_wanted(setting)
+}
 /// DLSS frame generation is wanted, for the setting given:
 /// `AURORA_DLSS_FG` wins over it (what `RenderSettings::frame_generation`
 /// asks), so that Preferences shows its status when the variable turns it on.
@@ -422,6 +433,20 @@ pub(crate) fn object_shader_source(features: wgpu::Features) -> String {
         source
             .replace("@early_depth_test(force)", "")
             .replace("@early_depth_test(less_equal)", "")
+    }
+}
+
+/// env.wgsl as the device takes it: without the early depth test of deep
+/// snow's surface (`fs_snow_mesh`, which then runs for the pixels the depth
+/// would have ruled out, and writes the same) where the device does not know
+/// it, as `object_shader_source` does for object.wgsl. Every module made
+/// from env.wgsl takes it from here.
+pub(crate) fn env_shader_source(features: wgpu::Features) -> String {
+    let source = water_shader_source(&["env.wgsl"], include_str!("shaders/env.wgsl"));
+    if features.contains(blend_exact::EARLY_TEST) {
+        source.into_owned()
+    } else {
+        source.replace("@early_depth_test(less_equal)", "")
     }
 }
 
@@ -1431,10 +1456,21 @@ fn probe(@builtin(global_invocation_id) id:vec3<u32>) {{
         }
         let mask = fn_lines(src, "mask_color");
         has_line(&mask, "let cutoff = rec.params.w;", "mask_color cutoff");
-        has_line(&mask, "if (cutoff <= 0.0) {", "mask_color cutoff 0 keeps the face");
+        // (an opaque face drawn masked while its level of detail fades
+        // keeps its texels on both sides: only the fade's dither cuts it)
+        has_line(
+            &mask,
+            "if (cutoff <= 0.0 || lod_fade_opaque(rec)) {",
+            "mask_color cutoff 0 keeps the face",
+        );
         has_line(&mask, "if (c.a < cutoff) {", "mask_color test");
         // the prepass: the same alpha, the same test
         let alpha = fn_lines(src, "prepass_mask_alpha");
+        has_line(
+            &alpha,
+            "if (lod_fade_opaque(rec)) { return 1.0; }",
+            "prepass_mask_alpha fading opaque face",
+        );
         has_line(&alpha, "let t = sample_tex(rec.tex.x, uv).a;", "prepass_mask_alpha texel");
         has_line(
             &alpha,
