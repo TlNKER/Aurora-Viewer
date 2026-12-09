@@ -108,6 +108,8 @@ pub struct Social {
     /// bottom), `hidden_groups.json` of the account.
     pub highland_hidden_groups: std::collections::HashSet<Uuid>,
     highland_hidden_groups_path: Option<std::path::PathBuf>,
+    /// Grants of rights to friends waiting for the server's answer.
+    pub rights_sync: super::friend_rights::RightsSync,
 }
 
 /// Highland: the account's pinned friends.
@@ -309,6 +311,7 @@ impl Social {
     pub fn end_friendship(&mut self, id: &Uuid) -> bool {
         let before = self.friends.len();
         self.friends.retain(|f| f.id != *id);
+        self.rights_sync.forget(id);
         self.friends.len() != before
     }
 

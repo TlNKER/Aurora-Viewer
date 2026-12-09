@@ -35,6 +35,16 @@ pub fn ready(world: &World) -> bool {
             .is_some_and(|values| !values.is_empty() && values.len() >= world.avatar_lib.shape_params.transmitted_count())
 }
 
+/// Highland: another avatar's appearance can be written: their visual
+/// parameters have arrived.
+pub fn highland_ready_for(world: &World, avatar: uuid::Uuid) -> bool {
+    !avatar.is_nil()
+        && world.avatar_lib.skeleton.is_some()
+        && world
+            .visual_params(&avatar)
+            .is_some_and(|values| !values.is_empty() && values.len() >= world.avatar_lib.shape_params.transmitted_count())
+}
+
 /// Captured on click, before the native dialog. Never resolves a selected
 /// avatar, downloads assets or changes the currently worn outfit.
 pub struct Snapshot {
@@ -80,6 +90,20 @@ impl Snapshot {
             posed: world.avatar_poses.get(&world.agent_id).cloned().unwrap_or_default(),
             refused,
             left_out,
+        })
+    }
+
+    /// Highland: another avatar's appearance, as the Legacy Viewer's
+    /// Appearance To XML writes it for a selected avatar: the visual
+    /// parameters every viewer receives (their worn items' permissions are
+    /// not known here, so nothing is left out).
+    pub fn highland_other(world: &World, avatar: uuid::Uuid) -> Option<Self> {
+        highland_ready_for(world, avatar).then(|| Self {
+            library: world.avatar_lib.clone(),
+            values: world.visual_params(&avatar).unwrap_or_default().to_vec(),
+            posed: world.avatar_poses.get(&avatar).cloned().unwrap_or_default(),
+            refused: std::collections::BTreeSet::new(),
+            left_out: 0,
         })
     }
 

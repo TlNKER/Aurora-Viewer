@@ -464,7 +464,8 @@ fn sender_picture(
         env.wanted.insert(avatar);
     }
     super::super::widgets::avatar_disc(ui, p, rect, env.pics.get(&avatar), name, logged);
-    if !avatar.is_nil() {
+    // Highland: the online dot for friends (and you) only
+    if !avatar.is_nil() && (avatar == env.world.agent_id || env.world.social.is_friend(&avatar)) {
         let status = presence::of(env.world, &avatar);
         presence::paint_dot(ui.painter(), p, rect, status, p.field);
     }

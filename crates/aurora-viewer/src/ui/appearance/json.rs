@@ -119,6 +119,41 @@ impl State {
         });
     }
 
+    /// Highland: another avatar's appearance as an appearance XML, named
+    /// after them.
+    pub fn highland_export_avatar(&mut self, ctx: &egui::Context, world: &World, avatar: uuid::Uuid) {
+        if self.busy() {
+            return;
+        }
+        let Some(snapshot) = crate::world::appearance_xml::Snapshot::highland_other(world, avatar) else {
+            return;
+        };
+        let name: String = world
+            .social
+            .display_name_in(crate::world::names::NameScope::World, &avatar)
+            .chars()
+            .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+            .collect();
+        let file = format!("{} appearance.xml", name.trim());
+        self.spawn(ctx, world, true, move || {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title(aurora_i18n::tr!("highland-appearance-xml-export-avatar"))
+                .add_filter(aurora_i18n::tr!("appearance-xml-file-type"), &["xml"])
+                .set_file_name(&file)
+                .save_file()
+            else {
+                return Outcome::Cancelled;
+            };
+            match snapshot.write(&path) {
+                Ok(()) => Outcome::AppearanceSaved(path, 0),
+                Err(reason) => {
+                    log::warn!("appearance XML export (another avatar) failed: {reason}");
+                    Outcome::Failed(aurora_i18n::tr!("appearance-xml-export-failed").into())
+                }
+            }
+        });
+    }
+
     pub fn import(&mut self, ctx: &egui::Context, world: &World) {
         if self.busy() {
             return;

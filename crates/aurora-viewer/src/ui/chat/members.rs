@@ -90,6 +90,9 @@ pub(super) fn show(
             name: world.social.display_name_in(crate::world::names::NameScope::Roster, id),
             status: if *id == world.agent_id {
                 presence::Status::Online
+            } else if !world.social.is_friend(id) {
+                // Highland: no online status for anyone but friends
+                presence::Status::Unknown
             } else {
                 presence::of(world, id)
             },
@@ -250,7 +253,8 @@ fn row(
         p.violet_light
     } else if m.id == world.agent_id {
         p.teal
-    } else if m.status == presence::Status::Online || m.speaking {
+    } else if m.status == presence::Status::Online || m.status == presence::Status::Unknown || m.speaking {
+        // (Highland: a non-friend, whose status is not shown, in plain ink)
         p.ink
     } else {
         p.muted

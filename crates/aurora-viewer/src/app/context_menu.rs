@@ -412,6 +412,9 @@ impl App {
                 f.friend = w.social.friends.iter().any(|fr| fr.id == *id);
                 f.voice_volume = crate::ui::context::voice_volume_of(w, *id);
                 f.worn = !super::inspect::worn_roots(w, id).is_empty();
+                f.highland_xml = crate::world::appearance_xml::highland_ready_for(w, *id)
+                    && !self.appearance_ui.json.busy()
+                    && self.appearance_ui.pending.is_none();
                 f.moderation = self.moderation_rights(*id);
                 f.god = w.god_level > 0;
             }
@@ -796,6 +799,9 @@ impl App {
             CtxAction::EstateBan(id) => self.ask_estate(id, land_moderation::EstateAct::Ban),
             CtxAction::GodKick(id, flags) => self.ask_god_kick(id, flags),
             CtxAction::ExportAppearanceXml => self.appearance_ui.json.export_appearance(&self.egui_ctx, &self.world),
+            CtxAction::HighlandExportAvatarXml(id) => {
+                self.appearance_ui.json.highland_export_avatar(&self.egui_ctx, &self.world, id)
+            }
             CtxAction::EditWorn(item) => {
                 if self.world.inventory.items.get(&item).is_some_and(crate::wearable_editor::supported) {
                     self.open_wearable_editor(item);

@@ -210,7 +210,7 @@ impl App {
             self.panels.snapshot = false;
         }
         // the choices kept for the next portrait
-        if self.settings.outfit_portrait != s.settings {
+        if !self.demo && self.settings.outfit_portrait != s.settings {
             self.settings.outfit_portrait = s.settings;
             self.settings.save();
         }

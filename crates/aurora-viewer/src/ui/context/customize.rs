@@ -303,6 +303,7 @@ fn action_key(action: &CtxAction) -> String {
         CtxAction::TouchWorn(..) => "TouchWorn",
         CtxAction::EditWorn(..) => "EditWorn",
         CtxAction::ExportAppearanceXml => "ExportAppearanceXml",
+        CtxAction::HighlandExportAvatarXml(..) => "HighlandExportAvatarXml",
         CtxAction::NewPhysics => "NewPhysics",
         CtxAction::Touch(..) => "Touch",
         CtxAction::Sit { .. } => "Sit",
