@@ -28078,6 +28078,20 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        // Highland: æ, ø and å (Danish keyboard) type nothing anywhere and
+        // are shortcut keys of their own (Preferences › Keyboard shortcuts),
+        // even with the keyboard in the chat box
+        if let WindowEvent::KeyboardInput { event: ke, .. } = &event
+            && let PhysicalKey::Code(code) = ke.physical_key
+            && highland_danish_letter(&ke.logical_key)
+            && self.options_ui.capture.is_none()
+            && !self.exit_prompt.open
+        {
+            if !ke.repeat {
+                self.on_input(Input::key(code), ke.state == ElementState::Pressed);
+            }
+            return;
+        }
         let Some(g) = self.gfx.as_mut() else {
             return;
         };
@@ -29923,4 +29937,11 @@ mod tests {
         assert!(super::up_sent(true, false, false));
         assert!(!super::up_sent(false, false, true));
     }
+}
+
+/// Highland: the key types æ, ø or å (either case): Highland's shortcut
+/// keys, never typed.
+fn highland_danish_letter(logical: &winit::keyboard::Key) -> bool {
+    matches!(logical, winit::keyboard::Key::Character(c)
+        if matches!(c.as_str(), "æ" | "ø" | "å" | "Æ" | "Ø" | "Å"))
 }
