@@ -1085,6 +1085,13 @@ fn self_menu(ui: &mut Builder, f: &Facts, id: Uuid) {
         CtxAction::ToggleFly,
     );
     ui.item("camera-filled", aurora_i18n::tr!("ui-context-reset-camera"), CtxAction::ResetCamera);
+    // Highland: Inspect on yourself too (what you wear, creators and all)
+    ui.item_if(
+        "zoom-scan-filled",
+        aurora_i18n::tr!("ui-context-inspect-avatar"),
+        f.worn,
+        CtxAction::InspectAvatar(id),
+    );
     ui.item("code", aurora_i18n::tr!("ui-context-script-information"), CtxAction::ScriptInfo(id));
     ui.item(
         "photo-filled",

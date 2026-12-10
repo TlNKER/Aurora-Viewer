@@ -157,6 +157,10 @@ pub(super) fn controls(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Highland: the room above and below the profile picture, in profile
+/// pictures (Aurora's: 0.45).
+const HIGHLAND_CARD_AIR: f32 = 1.15;
+
 pub fn show(
     ui: &mut egui::Ui,
     p: &Palette,
@@ -248,7 +252,10 @@ pub fn show(
     let picture_room =
         ((screen.height() - 560.0) * 0.15 + 88.0).clamp(88.0, if screen.height() < 800.0 { 100.0 } else { 160.0 }) * layout.scale;
     let avatar_side = ((layout.card_width * 9.0 / 16.0).min(picture_room + 24.0 * layout.scale) * 0.5).round();
-    let air = (avatar_side * 0.45).round();
+    // Highland: taller cards, as Aurora's first ones (about the height of
+    // its old portrait and place pictures together): more of the place
+    // shows around the profile picture
+    let air = (avatar_side * HIGHLAND_CARD_AIR).round();
     let arrow_top = (2.0 * air + avatar_side + 170.0 * layout.text_scale) / 2.0 - 19.0;
     let border = widgets::overlay_frame(&ctx, p).stroke.width;
     wheel(&ctx, settings, form, &layout);
