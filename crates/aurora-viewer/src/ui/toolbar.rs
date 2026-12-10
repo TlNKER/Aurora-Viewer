@@ -247,6 +247,12 @@ pub struct ToolbarSettings {
     /// shortcut is gone.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub hidden_blocks: std::collections::BTreeSet<String>,
+    /// Highland: the blocks that stay in immersive mode ("Edit block…" ›
+    /// Keep in immersive mode): a fixed block by its key
+    /// (`shortcuts::block_key` of its first button), a floating block by its
+    /// id. The rest of the bars go with the interface, as before.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub highland_immersive: std::collections::BTreeSet<String>,
     /// Keyboard shortcuts of buttons, drawers, floating blocks and blocks
     /// (`shortcuts.rs`).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]

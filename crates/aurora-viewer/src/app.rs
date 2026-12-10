@@ -21243,6 +21243,20 @@ impl App {
                         menu_open: egui::Popup::is_any_open(&ctx),
                     })
                 };
+                // Highland: in immersive mode the bottom bar stays for the
+                // blocks set to stay ("Edit block…"), the rest hidden
+                let immersive_only = !chrome.bottom
+                    && ui::widgets::interface_hidden(&ctx)
+                    && !self.camera.mouselook()
+                    && !self.highland_chat()
+                    && ui::toolbar::appearance::settings(&ctx)
+                        .highland_immersive
+                        .iter()
+                        .any(|k| k.starts_with(ui::toolbar::shortcuts::BLOCK));
+                ui::toolbar::structure::highland_set_immersive_only(&ctx, immersive_only);
+                if immersive_only {
+                    chrome.bottom = true;
+                }
                 // what the toolbar buttons of menu commands show, given before
                 // any bar is drawn: the bottom and side bars also show
                 // without the top bar (hidden interface, mouselook chat)

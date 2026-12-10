@@ -34,6 +34,8 @@ pub(super) struct Options {
     pub vertical: bool,
     pub hides_button: bool,
     pub close_button: bool,
+    /// Highland: the block stays in immersive mode.
+    pub immersive: bool,
 }
 
 /// One change of the window: its block, and its fields before and after.
@@ -91,6 +93,7 @@ fn view(settings: &ToolbarSettings, layout: &Layout, target: &Target) -> Option<
                     vertical: drawer.floating.as_ref().map_or(drawer.vertical, |floating| floating.vertical),
                     hides_button: drawer.hides_button,
                     close_button: drawer.close_button,
+                    immersive: settings.highland_immersive.contains(id.as_str()),
                 },
                 button,
                 hint,
@@ -124,6 +127,7 @@ fn view(settings: &ToolbarSettings, layout: &Layout, target: &Target) -> Option<
                     vertical: profile.vertical.unwrap_or(bar.vertical()),
                     hides_button: profile.hides_button,
                     close_button: profile.close_button,
+                    immersive: settings.highland_immersive.contains(&shortcuts::block_key(&first.command)),
                 },
                 button: ToolButton {
                     command: shortcuts::block_key(&first.command),
@@ -239,6 +243,9 @@ fn fields(ui: &mut egui::Ui, p: &Palette, toolbar: &mut ToolbarUi, settings: &To
     for (value, _, label) in drawers::default_mode_rows() {
         widgets::radio_value(ui, p, &mut options.mode, value, label);
     }
+    // Highland: the block stays when immersive mode hides the rest
+    ui.add_space(8.0);
+    widgets::checkbox(ui, p, &mut options.immersive, aurora_i18n::tr!("highland-block-keep-immersive"));
     section(ui, p, aurora_i18n::tr!("toolbar-block-fixed-options"));
     ui.label(egui::RichText::new(aurora_i18n::tr!("toolbar-block-alignment")).strong());
     for (value, _, label) in super::align_rows(view.bar) {
@@ -397,6 +404,12 @@ pub(super) fn apply(settings: &mut ToolbarSettings, layout: &Layout, change: &Ch
             drawer.vertical = after.vertical;
             drawer.hides_button = after.hides_button;
             drawer.close_button = after.close_button;
+            if after.immersive {
+                settings.highland_immersive.insert(id.clone());
+            } else {
+                settings.highland_immersive.remove(id.as_str());
+            }
+            let Some(drawer) = settings.drawers.get_mut(id) else { return false };
             match &mut drawer.floating {
                 Some(floating) => {
                     floating.name = name.clone();
@@ -427,6 +440,18 @@ pub(super) fn apply(settings: &mut ToolbarSettings, layout: &Layout, change: &Ch
                 return false;
             };
             let members = &buttons[range];
+            if after.immersive != before.immersive
+                && let Some(first) = members
+                    .iter()
+                    .find(|button| !structure::is_separator(&button.command) && !structure::is_divider(&button.command))
+            {
+                let key = shortcuts::block_key(&first.command);
+                if after.immersive {
+                    settings.highland_immersive.insert(key);
+                } else {
+                    settings.highland_immersive.remove(&key);
+                }
+            }
             let saved = settings.block_styles.get(command).copied().unwrap_or_default();
             let style = BarStyle {
                 mode: if after.mode != before.mode { Some(after.mode) } else { saved.mode },

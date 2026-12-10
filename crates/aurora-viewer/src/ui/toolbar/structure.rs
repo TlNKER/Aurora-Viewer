@@ -205,6 +205,19 @@ impl Display {
             if root {
                 hidden.extend(super::shortcuts::hidden_members(&settings, buttons));
             }
+            // Highland: in immersive mode the bottom bar keeps only the
+            // blocks set to stay
+            if root && bar == super::Bar::Bottom && highland_immersive_only(ctx) {
+                let mut kept = std::collections::HashSet::new();
+                for key in &settings.highland_immersive {
+                    if let Some(command) = key.strip_prefix(super::shortcuts::BLOCK)
+                        && let Some(range) = super::edit_mode::group(buttons, command)
+                    {
+                        kept.extend(buttons[range].iter().map(|button| button.command.clone()));
+                    }
+                }
+                hidden.extend(buttons.iter().filter(|b| !kept.contains(&b.command)).map(|b| b.command.clone()));
+            }
             hidden
         };
         let id = egui::Id::unique(("toolbar_display", bar, root));
@@ -503,4 +516,18 @@ mod tests {
         assert_eq!(instantiate(first.clone()), first);
         assert!(is_separator(&second.command));
     }
+}
+
+fn highland_immersive_id() -> egui::Id {
+    egui::Id::unique("highland_immersive_only")
+}
+
+/// Highland: the bars show this frame for the blocks kept in immersive mode
+/// only (the interface hidden, the bars not brought back by an edge).
+pub(crate) fn highland_immersive_only(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(highland_immersive_id())).unwrap_or(false)
+}
+
+pub(crate) fn highland_set_immersive_only(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(highland_immersive_id(), on));
 }

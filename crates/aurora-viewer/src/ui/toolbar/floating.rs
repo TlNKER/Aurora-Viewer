@@ -55,7 +55,8 @@ pub fn show(
         let import = id == IMPORT_BAR;
         let shown = if import { *import_shown } else { floating.shown };
         // Highland: the import block (Ctrl+U) shows in immersive mode too
-        let hidden = hidden && !import;
+        // Highland: and a block set to stay in immersive mode
+        let hidden = hidden && !import && !settings.highland_immersive.contains(id.as_str());
         drawers::set_open(ctx, id, shown && !hidden);
         if hidden || !(shown || editing) {
             continue;

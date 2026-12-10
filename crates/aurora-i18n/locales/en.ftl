@@ -17012,6 +17012,7 @@ highland-keybind-second-camera = Second camera on / off
 highland-wind-volume = Wind (flying)
 highland-wind-volume-help = The wind's whoosh while you fly, and the weather's wind outdoors. Its own volume, under the Ambient volume.
 highland-appearance-xml-export-avatar = Save appearance as XML…
+highland-block-keep-immersive = Keep in immersive mode
 highland-add-to-all-outfits = Add to all outfits
 highland-second-camera-mirror = Mirror the picture
 highland-chat-marks = Bold, underline and italics in chat
