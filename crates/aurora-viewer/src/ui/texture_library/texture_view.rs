@@ -25,7 +25,21 @@ struct Decoded {
     metadata: Metadata,
 }
 
-fn decode_source(ctx: &egui::Context, asset: Uuid, mut source: crate::scene::textures::PreviewSource) -> Decoded {
+#[cfg(test)]
+fn decode_source(ctx: &egui::Context, asset: Uuid, source: crate::scene::textures::PreviewSource) -> Decoded {
+    highland_decode_source(ctx, asset, source, false)
+}
+
+/// Highland: with every byte of the texture here (`full_bytes`), the image
+/// is decoded at full size even while the world keeps a smaller level of
+/// it, so Save as (PNG, TGA) has its pixels (it waited for a level 0 the
+/// world never asked for).
+fn highland_decode_source(
+    ctx: &egui::Context,
+    asset: Uuid,
+    mut source: crate::scene::textures::PreviewSource,
+    full_bytes: bool,
+) -> Decoded {
     if source.bytes.is_empty()
         && let Ok(bytes) = std::fs::read(&source.jpeg)
     {
@@ -34,7 +48,11 @@ fn decode_source(ctx: &egui::Context, asset: Uuid, mut source: crate::scene::tex
     let metadata = metadata(&source.bytes);
     // Missing dimensions in a cache-only scene entry do not mean its pixels
     // are full resolution. Only procedural images can arrive without a level.
-    let complete = source.decoded.is_none_or(|level| level == 0);
+    let mut complete = source.decoded.is_none_or(|level| level == 0);
+    if !complete && full_bytes && source.local.is_none() && !source.bytes.is_empty() {
+        source.decoded = Some(0);
+        complete = true;
+    }
     let image = source.inspector_image(asset).map(|image| {
         let [w, h] = image.size;
         let texture = ctx.load_texture(
@@ -164,6 +182,7 @@ impl ImageView {
             }
         }
         let source = scene.textures.preview_source(&asset);
+        let full_bytes = scene.textures.highland_bytes_complete(&asset);
         let revision = source.revision();
         if self.pending.is_none() && self.revision != Some(revision) {
             self.revision = Some(revision);
@@ -171,7 +190,7 @@ impl ImageView {
             self.pending = Some(rx);
             let wake = ctx.clone();
             scene.jobs.execute(move || {
-                let _ = tx.send(decode_source(&wake, asset, source));
+                let _ = tx.send(highland_decode_source(&wake, asset, source, full_bytes));
                 wake.request_repaint();
             });
         }

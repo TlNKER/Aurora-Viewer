@@ -369,6 +369,19 @@ pub(super) fn group_items(
     let Some(range) = edit_mode::group(buttons, command) else { return };
     let members = &buttons[range];
     let unlocked = !settings.locked;
+    // Highland: the bottom bar's block stays in immersive mode, or not
+    if bar == Bar::Bottom
+        && let Some((on, edit)) = super::block_window::highland_immersive_edit(
+            settings,
+            layout,
+            super::block_window::Target::Fixed(bar, command.to_owned(), base),
+        )
+    {
+        if menu::check(ui, p, "eye-filled", aurora_i18n::tr!("highland-block-keep-immersive"), on, unlocked) {
+            toolbar.pending = Some(edit);
+        }
+        menu::separator(ui, p);
+    }
     if kind_offered(settings, layout, bar, command) {
         kind_menu(ui, p, toolbar, settings, command, Some((bar, rect)));
         if !toolbar.open {

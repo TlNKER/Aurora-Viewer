@@ -490,6 +490,15 @@ pub(super) fn apply(settings: &mut ToolbarSettings, layout: &Layout, change: &Ch
     *settings != old
 }
 
+/// Highland: the right click's "Keep in immersive mode": the window's edit
+/// with that one field turned.
+pub(super) fn highland_immersive_edit(settings: &ToolbarSettings, layout: &Layout, target: Target) -> Option<(bool, Edit)> {
+    let before = view(settings, layout, &target)?.options;
+    let mut after = before.clone();
+    after.immersive = !before.immersive;
+    Some((before.immersive, Edit::BlockOptions(Box::new(Change { target, before, after }))))
+}
+
 /// The edit of the window's fields of `target` as `change` sets them.
 #[cfg(test)]
 pub(super) fn edit_of(settings: &ToolbarSettings, layout: &Layout, target: Target, change: impl FnOnce(&mut Options)) -> Edit {

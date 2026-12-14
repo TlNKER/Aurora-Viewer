@@ -1389,6 +1389,15 @@ impl ToolbarUi {
     #[allow(clippy::too_many_arguments)]
     fn drawer_items(&mut self, ui: &mut egui::Ui, p: &Palette, settings: &ToolbarSettings, id: &str, bar: Bar, rect: Rect, locked: bool) {
         let floating = drawers::is_floating(settings, id);
+        // Highland: a floating block stays in immersive mode, or not
+        if floating
+            && let Some((on, edit)) =
+                block_window::highland_immersive_edit(settings, &Layout::default(), block_window::Target::Drawer(id.to_owned()))
+        {
+            if menu::check(ui, p, "eye-filled", aurora_i18n::tr!("highland-block-keep-immersive"), on, !locked && !settings.locked) {
+                self.pending = Some(edit);
+            }
+        }
         if id != drawers::INTERFACES {
             let from = settings.location(id, &Layout::default()).unwrap_or(bar);
             blocks::kind_menu(ui, p, self, settings, id, (!floating).then_some((from, rect)));

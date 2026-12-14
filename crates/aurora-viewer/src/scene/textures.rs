@@ -1778,6 +1778,12 @@ impl TextureStreamer {
 
     /// Share source bytes and cache locations, never GPU readback or disk IO
     /// on the frame thread. A cache-only load must also invalidate hints.
+    /// Highland: every byte of the texture has arrived (its full size can be
+    /// decoded, whatever level the world keeps).
+    pub fn highland_bytes_complete(&self, id: &Uuid) -> bool {
+        self.entries.get(id).is_some_and(|e| e.complete && !e.data.is_empty())
+    }
+
     pub fn preview_source(&self, id: &Uuid) -> PreviewSource {
         self.preview_source_unnamed(id).with_files(&self.cache_dir, id)
     }

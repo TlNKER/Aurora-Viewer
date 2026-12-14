@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The folders that can be hidden, in the pane's order, with their system
 /// folder type (LLFolderType). Matched by type, never by (translated) name;
-/// `#Aurora` and `#Firestorm` have no type: each is the folder of that name
+/// `#Aurora`, `#Firestorm` and `#RLV` have no type: each is the folder of that name
 /// at the root.
 pub const HIDEABLE: &[(&str, Option<i32>)] = &[
     ("Animations", Some(20)),
@@ -23,20 +23,27 @@ pub const HIDEABLE: &[(&str, Option<i32>)] = &[
     ("Favorites", Some(23)),
     ("Gestures", Some(21)),
     ("Landmarks", Some(3)),
+    ("Lost And Found", Some(16)),
     ("Marketplace Listings", Some(53)),
+    ("Materials", Some(57)),
     ("My Outfits", Some(48)),
     ("Notecards", Some(7)),
     ("Objects", Some(6)),
+    ("Photo Album", Some(15)),
+    ("Received Items", Some(50)),
+    ("Scripts", Some(10)),
     ("Settings", Some(56)),
+    ("Sounds", Some(1)),
     ("Textures", Some(0)),
     ("#Aurora", None),
     ("#Firestorm", None),
+    ("#RLV", None),
 ];
 
 /// The bits of the folders without a type, by name (folder types stay
 /// below them).
 pub const AURORA_BIT: u32 = 63;
-const NAMED: &[(&str, u32)] = &[("#Aurora", AURORA_BIT), ("#Firestorm", 62)];
+const NAMED: &[(&str, u32)] = &[("#Aurora", AURORA_BIT), ("#Firestorm", 62), ("#RLV", 61)];
 
 static MASK: AtomicU64 = AtomicU64::new(0);
 static HIDE_EMPTY: AtomicBool = AtomicBool::new(true);
@@ -110,6 +117,8 @@ mod tests {
         assert_eq!(folder_bit(false, 5, "Clothing"), None, "only at the root");
         assert_eq!(folder_bit(true, -1, "#Aurora"), Some(AURORA_BIT));
         assert_eq!(folder_bit(true, -1, "#Firestorm"), Some(62));
+        assert_eq!(folder_bit(true, -1, "#RLV"), Some(61));
+        assert_eq!(folder_bit(true, 50, "Received Items"), Some(50));
         assert_eq!(folder_bit(true, 14, "Trash"), None, "the Trash cannot be hidden");
     }
 }
