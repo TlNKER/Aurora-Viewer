@@ -28,11 +28,13 @@
 //! (friends) and the per-avatar exceptions of LLRenderMuteList.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::RandomState;
 
 use aurora_prim::te::TextureFace;
 use uuid::Uuid;
 
 use super::{AlphaKind, Pass, Scene, avatar, classify};
+use crate::frame_par;
 use crate::world::World;
 
 const COMPLEXITY_BODY_PART_COST: u32 = 200;
@@ -45,6 +47,8 @@ const ARC_GLOW_MULT: f32 = 1.5;
 const ARC_BUMP_MULT: f32 = 1.25;
 /// Frames the periodic complexity refresh is spread over.
 const COMPLEXITY_SLICES: usize = 16;
+// A single root may also have many children (hair, jewellery).
+const ATTACHMENTS: frame_par::Grain = frame_par::Grain { chunk: 6, per_helper: 4 };
 const ARC_FLEXI_MULT: f32 = 5.0;
 const ARC_SHINY_MULT: f32 = 1.6;
 const ARC_WEIGHTED_MESH: f32 = 1.2;
@@ -124,6 +128,11 @@ pub fn radius_weighted_tris(lod_bytes: [u32; 4], radius: f32) -> f32 {
 /// Shapes kept by `Scene::prim_triangle_counts` (then it starts over).
 const PRIM_TRIANGLES_CACHED: usize = 16384;
 
+/// Exact profile and path inputs to lod_triangle_counts. A local edit
+/// smaller than one wire step can still open a hole. A quantized key
+/// would let the first worker pick the triangle count for both shapes.
+pub(super) type PrimTriangles = HashMap<(u8, u8, [u32; 16]), [u32; 4]>;
+
 /// A HUD attachment point (31..=38): drawn on the screen, never counted in
 /// the complexity.
 pub fn is_hud_point(point: u8) -> bool {
@@ -187,15 +196,37 @@ impl Scene {
     /// a few hundred prims (flexi hair, old jewelry) made its refresh take
     /// 1–2 ms of a frame.
     fn prim_triangle_counts(&self, volume: &aurora_prim::VolumeParams) -> [u32; 4] {
-        let key = volume.cache_key();
-        let mut cache = self.prim_triangles.lock().unwrap_or_else(|e| e.into_inner());
+        let (p, t) = (&volume.profile, &volume.path);
+        let params = [
+            p.begin,
+            p.end,
+            p.hollow,
+            t.begin,
+            t.end,
+            t.scale[0],
+            t.scale[1],
+            t.shear[0],
+            t.shear[1],
+            t.twist_begin,
+            t.twist_end,
+            t.radius_offset,
+            t.taper[0],
+            t.taper[1],
+            t.revolutions,
+            t.skew,
+        ];
+        let key = (p.curve_type, t.curve_type, params.map(f32::to_bits));
+        if let Some(counts) = self.prim_triangles.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+            return *counts;
+        }
+        let counts = aurora_prim::lod_triangle_counts(volume);
+        let mut cache = self.prim_triangles.write().unwrap_or_else(|e| e.into_inner());
         if let Some(counts) = cache.get(&key) {
             return *counts;
         }
         if cache.len() >= PRIM_TRIANGLES_CACHED {
             cache.clear();
         }
-        let counts = aurora_prim::lod_triangle_counts(volume);
         cache.insert(key, counts);
         counts
     }
@@ -210,37 +241,48 @@ impl Scene {
         };
         let radius = o.visual_scale().length() * 0.5;
         let mut weighted_mesh = false;
-        let mut num_triangles = if o.visual_volume().is_mesh() {
-            let Some(meta) = o.visual_volume().sculpt.and_then(|s| self.meshes.meta(&s.texture)) else {
+        let volume = o.visual_volume();
+        let mut num_triangles = if volume.is_mesh() {
+            let Some(meta) = volume.sculpt.and_then(|s| self.meshes.meta(&s.texture)) else {
                 // mesh not loaded yet: no cost (LL returns 0)
                 return 0.0;
             };
             weighted_mesh = meta.skin.is_some();
             radius_weighted_tris(meta.lod_bytes, radius)
-        } else if o.visual_volume().sculpt.is_some() {
+        } else if volume.sculpt.is_some() {
             // sculpts: getCostData asks the mesh repository for the sculpt
             // map's id and finds nothing, so they count the minimum below
             0.0
         } else {
             // prims: each LOD's triangles estimated from the shape
             // (getLoDTriangleCounts), as LOD sizes of 10 bytes per triangle
-            let counts = self.prim_triangle_counts(&o.visual_volume());
+            let counts = self.prim_triangle_counts(&volume);
             radius_weighted_tris(counts.map(|c| c.saturating_mul(10)), radius)
         };
         if num_triangles <= 0.0 {
             num_triangles = 4.0;
         }
-        if let Some(s) = o.visual_volume().sculpt.filter(|_| !o.visual_volume().is_mesh()) {
+        if let Some(s) = volume.sculpt.filter(|_| !volume.is_mesh()) {
             textures.insert(s.texture);
         }
         let te = o.te.as_ref();
         let alpha = &self.textures.alpha_by_slot;
         let (mut alpha_pool, mut bump, mut shiny, mut glow, mut media) = (false, false, false, false, 0u32);
-        for (fi, f) in g.faces.iter().enumerate() {
+        // Highland: every face of the prim, as LLVOVolume::getRenderCost
+        // walks the drawable's faces: also the fully transparent ones,
+        // which get no draw record here (LL's PASS_ALPHA_INVISIBLE). Their
+        // texture counts and they are in the alpha pool. (Counted by the
+        // drawn faces alone, the complexity rose as soon as the object was
+        // selected, its hidden faces then drawn: Inspect.)
+        let faces = g.built_faces.max(g.faces.iter().map(|f| f.te_index as usize + 1).max().unwrap_or(0));
+        for fi in 0..faces {
             let tf: TextureFace = te.map(|t| *t.face(fi)).unwrap_or_default();
             textures.insert(tf.texture);
-            let a = alpha.get(f.base_slot as usize).copied().unwrap_or(AlphaKind::Opaque);
-            if classify(f, a) == Pass::Blend || tf.color[3] < 0.999 {
+            let blend = g.faces.iter().filter(|f| f.te_index as usize == fi).any(|f| {
+                let a = alpha.get(f.base_slot as usize).copied().unwrap_or(AlphaKind::Opaque);
+                classify(f, a) == Pass::Blend
+            });
+            if blend || tf.color[3] < 0.999 {
                 alpha_pool = true;
             }
             bump |= tf.bump() != 0;
@@ -292,17 +334,20 @@ impl Scene {
             Some(k @ super::GeomKey::Sculpt { .. }) => self.sculpt_area.get(&k).copied().unwrap_or(1.0),
             _ => 1.0,
         };
-        area * o.visual_scale().x.max(o.visual_scale().y).max(o.visual_scale().z)
+        let scale = o.visual_scale();
+        area * scale.x.max(scale.y).max(scale.z)
     }
 
-    /// LLVOAvatar::calculateUpdateRenderComplexity for the avatar at `idx`,
-    /// with the attachments' surface area (m²).
-    pub fn avatar_complexity(&self, world: &World, idx: usize) -> (u32, f32) {
-        let Some(av) = world.objects.get(idx) else {
-            return (0, 0.0);
-        };
+    /// Highland: the body's share of avatar `idx`'s complexity (its visible
+    /// bakes), which Inspect adds to the worn objects' so its total is the
+    /// avatar's.
+    pub fn highland_body_cost(world: &World, idx: usize) -> u32 {
+        Self::body_cost(world, idx)
+    }
+
+    /// The count of visible body bakes in LLVOAvatar::calculateUpdateRenderComplexity.
+    fn body_cost(world: &World, idx: usize) -> u32 {
         let mut cost = 0u32;
-        let mut area = 0.0f32;
         // body parts: a defined, visible bake costs 200
         for (te, name, _) in avatar::BAKES {
             if let Some(t) = world.bake_texture(idx, te) {
@@ -312,21 +357,7 @@ impl Scene {
                 }
             }
         }
-        for &att in world.objects.children_of(&av.key) {
-            // (nor the copies drawn from the cache, world/avatar_cache: the
-            // region's objects count once they come)
-            let Some(root) = world.objects.get(att).filter(|o| !o.is_client_preview()) else {
-                continue;
-            };
-            // HUD attachments (points 31..=38) do not count
-            if is_hud_point(root.attachment_point()) {
-                continue;
-            }
-            let (c, a) = self.attachment_complexity(world, att);
-            cost += c;
-            area += a;
-        }
-        (cost, area)
+        cost
     }
 
     /// One worn object's share of its avatar's complexity, the root at
@@ -337,10 +368,21 @@ impl Scene {
     /// panel_performance_complexity (its ARC column, from
     /// LLAvatarRenderNotifier::getObjectComplexityList).
     pub fn attachment_complexity(&self, world: &World, att: usize) -> (u32, f32) {
+        self.attachment_cost(world, att, RandomState::new())
+    }
+
+    fn attachment_cost(&self, world: &World, att: usize, seed: RandomState) -> (u32, f32) {
+        self.attachment_cost_sizes(world, att, seed, &mut Vec::new())
+    }
+
+    /// [`Self::attachment_cost`], listing in `unknown` the textures it
+    /// counted whose size is not known yet (Highland: their size is asked
+    /// for, `TextureStreamer::highland_want_size`).
+    fn attachment_cost_sizes(&self, world: &World, att: usize, seed: RandomState, unknown: &mut Vec<Uuid>) -> (u32, f32) {
         let Some(root) = world.objects.get(att) else {
             return (0, 0.0);
         };
-        let mut textures = HashSet::new();
+        let mut textures = HashSet::with_hasher(seed);
         let mut total = self.prim_render_cost(world, att, &mut textures);
         let mut area = self.prim_scaled_area(world, att);
         for &c in world.objects.children_of(&root.key) {
@@ -348,7 +390,11 @@ impl Scene {
             area += self.prim_scaled_area(world, c);
         }
         for t in &textures {
-            total += texture_cost(self.textures.known_size(t)) as f32;
+            let size = self.textures.known_size(t);
+            if size.is_none() && !t.is_nil() {
+                unknown.push(*t);
+            }
+            total += texture_cost(size) as f32;
         }
         (total.clamp(0.0, MAX_ATTACHMENT_COMPLEXITY) as u32, area)
     }
@@ -370,19 +416,16 @@ impl Scene {
             self.complexity_rules = key;
             self.complexity_max = rules.max;
             // the avatars of this round; those gone since the last one are dropped
-            let round: Vec<(usize, Uuid)> = world
-                .objects
-                .iter()
-                .filter(|(_, o)| o.is_avatar())
-                .map(|(idx, o)| (idx, o.full_id))
-                .collect();
+            let mut round: Vec<_> = world.objects.avatars().map(|(idx, o)| (idx, o.full_id)).collect();
+            // Pending label changes may follow the indexed slots.
+            round.sort_unstable_by_key(|&(idx, _)| idx);
             let ids: HashSet<Uuid> = round.iter().map(|&(_, id)| id).collect();
             let idxs: HashSet<usize> = round.iter().map(|&(idx, _)| idx).collect();
             self.avatar_complexity.retain(|id, _| ids.contains(id));
             self.avatar_area.retain(|id, _| ids.contains(id));
             self.too_complex.retain(|idx| idxs.contains(idx));
             self.complexity_round = round;
-            // pop() takes from the end: keep the slab order
+            // Take the next slice from the end in slot order.
             self.complexity_round.reverse();
             self.complexity_slice = self.complexity_round.len().div_ceil(COMPLEXITY_SLICES);
         }
@@ -391,15 +434,48 @@ impl Scene {
         } else {
             self.complexity_slice.min(self.complexity_round.len())
         };
-        for _ in 0..n {
-            let Some((idx, id)) = self.complexity_round.pop() else {
-                break;
-            };
-            // the slot may hold another object since the round started
-            if world.objects.get(idx).is_none_or(|o| o.full_id != id) {
+        let mut wearers = Vec::with_capacity(n);
+        let mut jobs = Vec::new();
+        for (idx, id) in self.complexity_round.drain(self.complexity_round.len() - n..).rev() {
+            let Some(av) = world.objects.get(idx).filter(|o| o.full_id == id) else {
                 continue;
+            };
+            let first = jobs.len();
+            for &att in world.objects.children_of(&av.key) {
+                // Cached previews and HUDs never contribute to ARC.
+                if let Some(root) = world.objects.get(att)
+                    && !root.is_client_preview()
+                    && !is_hud_point(root.attachment_point())
+                {
+                    // Seed each texture set in the original order on this
+                    // thread. Iteration order affects the floating-point sum.
+                    jobs.push((att, RandomState::new(), (0, 0.0), Vec::new()));
+                }
             }
-            let (c, area) = self.avatar_complexity(world, idx);
+            wearers.push((idx, id, first..jobs.len()));
+        }
+        if !jobs.is_empty() {
+            frame_par::for_each_mut(&mut jobs, ATTACHMENTS, |(att, seed, result, unknown)| {
+                *result = self.attachment_cost_sizes(world, *att, seed.clone(), unknown);
+            });
+            // Highland: the textures counted at the least, their size not
+            // known yet, are asked for (a first small piece of each): the
+            // complexity then counts them by their size, as the Legacy
+            // Viewer does, whatever this viewer draws of them
+            for (_, _, _, unknown) in &jobs {
+                for id in unknown {
+                    self.textures.highland_want_size(*id);
+                }
+            }
+        }
+        for (idx, id, range) in wearers {
+            let mut c = Self::body_cost(world, idx);
+            let mut area = 0.0f32;
+            for (_, _, (cost, a), _) in &jobs[range] {
+                let (cost, a) = (*cost, *a);
+                c += cost;
+                area += a;
+            }
             self.avatar_complexity.insert(id, c);
             self.avatar_area.insert(id, area);
             // (our copies, the animation editor's mirror and the Fit lab's
@@ -476,7 +552,23 @@ mod tests {
             let v = shape(hollow);
             assert_eq!(scene.prim_triangle_counts(&v), aurora_prim::lod_triangle_counts(&v));
         }
-        assert_eq!(scene.prim_triangles.lock().expect("cache").len(), 2);
+        assert_eq!(scene.prim_triangles.read().expect("cache").len(), 2);
+    }
+
+    #[test]
+    fn local_profiles_with_the_same_wire_key_keep_independent_costs() {
+        let scene = Scene::new(Default::default(), std::sync::Arc::new(avatar::AvatarLibrary::load()));
+        let mut solid = aurora_prim::VolumeParams::default();
+        solid.path.twist_end = 1.0;
+        let mut open = solid;
+        open.profile.hollow = 0.000001;
+        let a = aurora_prim::lod_triangle_counts(&solid);
+        let b = aurora_prim::lod_triangle_counts(&open);
+        assert_eq!(solid.cache_key(), open.cache_key());
+        assert_ne!(a, b);
+        for i in [0, 1, 0, 1] {
+            assert_eq!(scene.prim_triangle_counts(&[solid, open][i]), [a, b][i]);
+        }
     }
 
     #[test]

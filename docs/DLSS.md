@@ -364,9 +364,9 @@ DLSS frees its resources (DLSS turned off, or the viewer closed).
 
 It needs sl-ngx with frame generation (NGX's `FrameGeneration` feature,
 and on Linux its presenter, in sl-ngx since `5b0dd82`; `scripts/dlss-setup.sh`
-builds `80ffa64`, the presenter with its review fixes and its pace before
-the input (`AURORA_FG_PACING`, docs/TESTING.md) and motion vectors handed to
-NGX in pixels, and the viewer builds
+builds `15093db`, the presenter with its review fixes and its pace before
+the input (`AURORA_FG_PACING`, docs/TESTING.md), motion vectors handed to
+NGX in pixels and frame generation made again after a GPU recovery, and the viewer builds
 it again at start after an update), the SDK's
 `libnvidia-ngx-dlssg.so.*` beside it, and a card and driver NGX offers it on:
 Streamline is asked when DLSS starts, and the choice is greyed while it is
@@ -479,6 +479,14 @@ Windows.
   behind, or DLSS goes. The frame rate limit stays in effect and counts
   the frames shown: the viewer draws half of it, a third or a quarter with
   `AURORA_DLSS_FG_FRAMES` at 2 or 3.
+- **Vsync off presents under `Immediate`** whenever Streamline is loaded
+  (the window, the windows outside, the VR mirror), not under `Mailbox` as
+  without it: its frame generation plugin makes every swapchain itself once
+  it is loaded and paced a `Mailbox` one at the screen's rate, frame
+  generation on or off (60 FPS at most on a 60 Hz screen under SMAA, the
+  frame rate limit off), and its interposer alone held each `Mailbox`
+  acquire (about 120 FPS). `Immediate` may tear, as vsync off does in
+  Firestorm. `AURORA_PRESENT_MODE=mailbox` still forces the old mode.
 - **Needs** an RTX 40 or 50 card, Windows 10 20H1 or later, and
   hardware-accelerated GPU scheduling on (Windows' Graphics settings).
   RTX 40 makes one frame per frame drawn (2x); `AURORA_DLSS_FG_FRAMES=<n>`
@@ -541,6 +549,12 @@ frame rate limit applies.
   and between On and On + Boost, or back to Off, it changes at once.
   Without frame generation the frame's token, sleep and markers are
   Reflex's alone: nothing is tagged or presented through frame generation.
+  The simulation's markers frame the main thread's work, as NVIDIA's PCL
+  guide places them: its start right after the sleep, its end as the frame
+  goes to the render thread, which marks the submit's start. A frame the
+  main thread did not mark (the first once Reflex runs) has the three sent
+  together at the render thread's start. On Linux they are still all sent
+  there.
   With another anti-aliasing chosen, or FSR standing in, and frame
   generation not wanted, Reflex is asked off once, as no frame of DLSS's
   paces it (On + Boost kept the card's clocks up), and the main thread
@@ -643,4 +657,10 @@ more than K does.
   Reflex Off, On or On + Boost for one launch, whatever the setting
   (*Reflex*, above); frame generation still raises Off to On. On Windows
   it also decides whether Streamline loads Reflex at its start.
+- `AURORA_DLSS_EXPOSURE=dlss` has DLSS super resolution guess the
+  exposure itself, as before. By default it is given the viewer's own,
+  Preferences' exposure times the automatic one, the exposure the tone
+  mapping applies, as NVIDIA's DLSS guide advises an engine that has one
+  (Ray Reconstruction takes none). The log's `DLSS: exposure …` line says
+  which.
 - The log's `DLSS:` lines say what was found and why DLSS did not start.

@@ -178,6 +178,26 @@ impl BuildTool {
         }
     }
 
+    /// Highland: Ctrl+3 and Ctrl+4 show Edit and Build (Create), from
+    /// whatever window has the keyboard, and never close them.
+    pub fn highland_show_tool(&mut self, tool: Tool, can_build: bool, world: &mut World, s: &mut BuildSettings) {
+        if !(self.open || can_build) {
+            return;
+        }
+        if self.ui.legacy() {
+            if !self.lit(Some(tool)) {
+                self.open_build(tool);
+            }
+        } else if tool == Tool::Edit {
+            if !(self.lit(Some(Tool::Edit)) && self.tool == Tool::Edit) {
+                self.open_build(Tool::Edit);
+            }
+        } else if !self.tool_window_open(tool) {
+            self.open_by_user(tool, s);
+        }
+        let _ = world;
+    }
+
     /// Whether the button of Build (`None`) or of a tool lights: in the
     /// Aurora style while its window is shown (Build and Edit: the main
     /// window), in the Legacy style while the window shows the tool.

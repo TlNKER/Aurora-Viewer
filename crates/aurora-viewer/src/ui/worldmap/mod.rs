@@ -1996,6 +1996,7 @@ mod coordinate_tests {
             dir: glam::Vec3::X,
             hfov: 1.0,
             far: 64.0,
+            detached: false,
         }
     }
 
@@ -2207,6 +2208,7 @@ mod size_tests {
                 dir: glam::Vec3::X,
                 hfov: 1.2,
                 far: 128.0,
+                detached: false,
             };
             let images = HashMap::new();
             let pictures = MapPictures {
@@ -2486,6 +2488,7 @@ mod focus_tests {
                     dir: glam::Vec3::X,
                     hfov: 1.0,
                     far: 128.0,
+                    detached: false,
                 },
                 settings: MapSettings::default(),
                 images: HashMap::new(),
@@ -2782,6 +2785,7 @@ mod privacy_tests {
             dir: glam::Vec3::X,
             hfov: 1.2,
             far: 128.0,
+            detached: false,
         };
         let images = HashMap::new();
         let pictures = MapPictures {

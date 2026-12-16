@@ -266,7 +266,7 @@ fn run(rx: Receiver<Toast>, _clicks: Sender<u64>) {
 #[cfg(any(windows, target_os = "linux"))]
 fn icon_file() -> Option<std::path::PathBuf> {
     let dir = crate::settings::cache_dir();
-    let name = format!("notification-icon-{}.png", crate::app::HIGHLAND_ICON_PNG.len());
+    let name = format!("notification-icon-{}.png", crate::app::highland_icon_png().len());
     let path = dir.join(&name);
     if path.exists() {
         return Some(path);
@@ -281,7 +281,7 @@ fn icon_file() -> Option<std::path::PathBuf> {
             }
         }
     }
-    let img = match image::load_from_memory(crate::app::HIGHLAND_ICON_PNG) {
+    let img = match image::load_from_memory(crate::app::highland_icon_png()) {
         Ok(img) => img.resize(256, 256, image::imageops::FilterType::Triangle),
         Err(e) => {
             log::warn!("system notifications: logo not decoded ({e})");

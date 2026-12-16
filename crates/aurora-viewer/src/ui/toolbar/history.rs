@@ -679,6 +679,7 @@ pub(super) fn carry_live(restored: &mut ToolbarSettings, live: &ToolbarSettings)
     restored.director_button_migrated = live.director_button_migrated;
     restored.import_bar_filled = live.import_bar_filled;
     restored.import_shortcut_given = live.import_shortcut_given;
+    restored.highland_import_shift_u = live.highland_import_shift_u;
     restored.composed = live.composed;
     restored.chat_composed = live.chat_composed;
     let hidden = std::mem::replace(&mut restored.hidden_blocks, live.hidden_blocks.clone());

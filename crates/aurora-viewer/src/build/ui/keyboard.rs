@@ -178,6 +178,12 @@ impl Shortcut {
                 let can_build = world.rlva_can_build();
                 tool.bar_click(None, true, can_build, world, settings);
             }
+            // Highland: Ctrl+3 / Ctrl+4 show Edit / Build, never close them
+            // (App::highland_build_tab_key takes them from any window first)
+            Self::Open(which @ (Tool::Edit | Tool::Create)) => {
+                let can_build = world.rlva_can_build();
+                tool.highland_show_tool(which, can_build, world, settings);
+            }
             Self::Open(which) => {
                 let can_build = world.rlva_can_build();
                 tool.bar_click(Some(which), false, can_build, world, settings);

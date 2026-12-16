@@ -388,6 +388,22 @@ pub(super) fn ensure_import_bar(settings: &mut ToolbarSettings, layout: &Layout)
         }
         changed = true;
     }
+    // Highland: Ctrl+Shift+U shows and hides it, Ctrl+U imports images
+    // (human request, 2026-12-16), once, unless Ctrl+Shift+U went to
+    // another target meanwhile
+    if !settings.highland_import_shift_u {
+        settings.highland_import_shift_u = true;
+        let key = |shift| crate::keybinds::Binding {
+            input: crate::keybinds::Input::Key("KeyU".into()),
+            ctrl: true,
+            shift,
+            alt: false,
+        };
+        if settings.shortcuts.get(IMPORT_BAR) == Some(&key(false)) && !settings.shortcuts.values().any(|bound| *bound == key(true)) {
+            settings.shortcuts.insert(IMPORT_BAR.into(), key(true));
+        }
+        changed = true;
+    }
     if settings.import_bar_filled {
         return changed;
     }

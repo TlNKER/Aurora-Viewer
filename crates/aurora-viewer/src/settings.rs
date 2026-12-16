@@ -2354,8 +2354,9 @@ pub struct Settings {
     #[serde(skip)]
     pub(crate) chat_log_account: Option<String>,
     /// The most the simulators may send, all channels together, in kb/s
-    /// (Firestorm's ThrottleBandwidthKBPS; the default and the top of the
-    /// range are Aurora's, `aurora_net::throttle::DEFAULT_KBPS`).
+    /// (ThrottleBandwidthKBPS: the Second Life viewer's default,
+    /// `aurora_net::throttle::DEFAULT_KBPS`; the top of the range is
+    /// Aurora's, `MAX_SETTING_KBPS`).
     pub bandwidth_kbps: u32,
     /// How many asset downloads may be under way at once (Preferences ›
     /// Network and cache): automatic follows the link, or stays limited
@@ -2425,6 +2426,11 @@ pub struct Settings {
     /// graphics card once it is known (`graphics_presets::for_machine`).
     #[serde(skip)]
     pub new_profile: bool,
+    /// The keyboard's defaults were placed for a layout that may only stand
+    /// in for the active one (a new profile, or a file older than version
+    /// 53). Keep this pending across a save and restart until the window hears its layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defaults_follow_reported_layout: bool,
     /// Version 33 turned the camera's limits back on in this file: the login
     /// screen says so once (`ui/login/camera_limits_notice.rs`).
     #[serde(skip)]
@@ -2453,6 +2459,23 @@ pub(crate) fn foot_height_limit(value: f32) -> f32 {
         value.clamp(0.0, MAX_GROUND_FEET_HEIGHT)
     } else {
         DEFAULT_GROUND_FEET_HEIGHT
+    }
+}
+
+/// `AURORA_GROUND_FEET=0|1`: Aurora's foot placement for this launch,
+/// without changing the shared setting (a profile of the placement
+/// must not change it for the next viewers). Read once: the frame
+/// loop asks for it every frame.
+pub fn ground_feet_override() -> Option<bool> {
+    static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *OVERRIDE.get_or_init(|| ground_feet_env(std::env::var("AURORA_GROUND_FEET").ok().as_deref()))
+}
+
+fn ground_feet_env(value: Option<&str>) -> Option<bool> {
+    match value?.trim() {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
     }
 }
 
@@ -2515,7 +2538,7 @@ pub(crate) fn max_texture_resolution_choice(v: u32) -> u32 {
         .unwrap_or(MAX_TEXTURE_RESOLUTIONS[0])
 }
 
-const SETTINGS_VERSION: u32 = 51;
+const SETTINGS_VERSION: u32 = 53;
 
 /// The world render percentage that draws at the display's logical
 /// resolution, as the Legacy Viewer does on a Mac with RenderHiDPI 0: 50 on
@@ -2621,7 +2644,9 @@ impl Default for ColorSettings {
             tag_mismatch: hex(0xE8EDFB),
             map_me: hex(0x8B5CF6),
             map_other: hex(0x4ADE80),
-            map_friend: hex(0x818CF8),
+            // gold since version 52: the indigo of the friends' tags and chat
+            // lines sank into the map tiles, next to our own violet
+            map_friend: hex(0xFBBF24),
             map_linden: hex(0xF472B6),
             map_muted: hex(0x6F7BA0),
             map_ranges: true,
@@ -3480,6 +3505,7 @@ impl Default for Settings {
             settings_version: SETTINGS_VERSION,
             newer_file: None,
             new_profile: false,
+            defaults_follow_reported_layout: false,
             camera_limits_restored: false,
         }
     }
@@ -3765,6 +3791,7 @@ impl Settings {
         let forced = std::env::var_os("AURORA_CAPTURE").is_some();
         s.window_maximized = window_starts_maximized(saved_window.0, saved_window.1, forced);
         s.new_profile = new_profile;
+        s.defaults_follow_reported_layout |= new_profile;
         s.finished(newer)
     }
 
@@ -4275,6 +4302,19 @@ impl Settings {
             // it goes off once, and a choice made since stays
             self.pay_contactless = false;
         }
+        if self.settings_version < 52 && self.colors.map_friend == hex(0x818CF8) {
+            // new default: friends in gold on the maps; a colour chosen in
+            // the preferences stays, and so does the former indigo once it
+            // is picked again
+            self.colors.map_friend = ColorSettings::default().map_friend;
+        }
+        if self.settings_version < 53 && self.bandwidth_kbps == 4000 {
+            // the default bandwidth went back to the Second Life viewer's
+            // 3,000 (#3249, throttle.rs): a file still on the former 4,000
+            // takes it once; another value chosen in the preferences
+            // stays, and so does 4,000 picked again since
+            self.bandwidth_kbps = aurora_net::throttle::DEFAULT_KBPS as u32;
+        }
         if !self.audio.enabled[VOICE_CHANNEL] {
             // this box used to switch a mixer channel of its own, leaving
             // voice connected and the microphone open: whoever unticked it
@@ -4283,6 +4323,13 @@ impl Settings {
             // sharing the file can still write it
             self.audio.enabled[VOICE_CHANNEL] = true;
             self.audio.voice_enabled = false;
+        }
+        if self.settings_version < 53 {
+            // the letter shortcuts of version 12 (or older defaults moved
+            // then) were placed for the first layout of a Wayland keymap,
+            // which only stood in for the active one: they follow the layout
+            // the compositor reports first (`keybinds::LayoutWatch`)
+            self.defaults_follow_reported_layout = true;
         }
         if !self.audio.mic_gain.is_finite() {
             self.audio.mic_gain = 1.0;
@@ -4336,7 +4383,7 @@ impl Settings {
         };
         self.max_texture_resolution = max_texture_resolution_choice(self.max_texture_resolution);
         self.cache_size_mb = self.cache_size_mb.clamp(512, 65536);
-        self.bandwidth_kbps = self.bandwidth_kbps.clamp(50, aurora_net::throttle::DEFAULT_KBPS as u32);
+        self.bandwidth_kbps = self.bandwidth_kbps.clamp(50, aurora_net::throttle::MAX_SETTING_KBPS as u32);
         if !self.chat_bar_width.is_finite() || self.chat_bar_width < 0.0 {
             self.chat_bar_width = 0.0;
         }
@@ -6291,6 +6338,14 @@ mod tests {
     }
 
     #[test]
+    fn ground_feet_env_forces_the_placement_for_one_launch() {
+        assert_eq!(ground_feet_env(Some("1")), Some(true));
+        assert_eq!(ground_feet_env(Some("0")), Some(false));
+        assert_eq!(ground_feet_env(Some("yes")), None);
+        assert_eq!(ground_feet_env(None), None);
+    }
+
+    #[test]
     fn ground_sit_settings_default_off_and_sanitize_their_limit() {
         let previous: Settings = serde_json::from_str(r#"{"ground_avatar_feet":true}"#).unwrap();
         assert!(!previous.ground_sit_height, "existing preferences stay off");
@@ -6877,6 +6932,41 @@ mod tests {
         assert!(chosen.pay_contactless);
     }
 
+    /// The bandwidth is the Second Life viewer's 3,000 by default since
+    /// version 53 (#3249): an earlier file still on the former 4,000 takes
+    /// it once; another value stays, as does 4,000 picked again since.
+    #[test]
+    fn the_former_default_bandwidth_goes_back_to_3000_once() {
+        let read = |file: serde_json::Value| serde_json::from_value::<Settings>(file).expect("read settings").sanitized();
+        assert_eq!(Settings::default().sanitized().bandwidth_kbps, 3000);
+        for version in [0, 51, 52] {
+            let former = read(serde_json::json!({ "settings_version": version, "bandwidth_kbps": 4000 }));
+            assert_eq!(former.bandwidth_kbps, 3000, "version {version}");
+            let own = read(serde_json::json!({ "settings_version": version, "bandwidth_kbps": 1500 }));
+            assert_eq!(own.bandwidth_kbps, 1500, "version {version}");
+        }
+        let again = read(serde_json::json!({ "settings_version": SETTINGS_VERSION, "bandwidth_kbps": 4000 }));
+        assert_eq!(again.bandwidth_kbps, 4000);
+    }
+
+    /// Friends are gold on the maps since version 52: an earlier file that
+    /// kept the former indigo takes the new default once; a colour chosen in
+    /// the preferences stays, as does the indigo picked again since.
+    #[test]
+    fn the_friends_map_colour_turns_gold_once() {
+        let read = |file: serde_json::Value| serde_json::from_value::<Settings>(file).expect("read settings").sanitized();
+        let (indigo, gold, chosen) = (hex(0x818CF8), hex(0xFBBF24), hex(0x00C7C7));
+        assert_eq!(Settings::default().sanitized().colors.map_friend, gold);
+        for version in [0, 50, 51] {
+            let former = read(serde_json::json!({ "settings_version": version, "colors": { "map_friend": indigo } }));
+            assert_eq!(former.colors.map_friend, gold, "version {version}");
+            let own = read(serde_json::json!({ "settings_version": version, "colors": { "map_friend": chosen } }));
+            assert_eq!(own.colors.map_friend, chosen, "version {version}");
+        }
+        let again = read(serde_json::json!({ "settings_version": SETTINGS_VERSION, "colors": { "map_friend": indigo } }));
+        assert_eq!(again.colors.map_friend, indigo);
+    }
+
     /// The one interface scale became two (version 49): the bars start at
     /// the scale the file had, so nothing moves; a bar scale saved since is
     /// kept, and neither leaves the Preferences' range.
@@ -7362,6 +7452,59 @@ mod tests {
         let bytes = serde_json::to_vec(&existing).expect("serialize synthetic settings");
         let saved: Settings = serde_json::from_slice(&bytes).expect("read synthetic settings");
         assert_eq!(saved.sanitized().keybinds, existing.keybinds);
+    }
+
+    /// A file older than version 53 had its letters placed for the first
+    /// layout of a Wayland keymap: they follow the first reported layout,
+    /// once (`KeyBindings::follow_layout_change`); a newer file waits for none.
+    #[test]
+    fn older_files_follow_the_reported_keyboard_layout_once() {
+        for (version, follows) in [
+            (12, true),
+            (31, true),
+            (33, true),
+            (37, true),
+            (38, true),
+            (39, true),
+            (40, true),
+            (41, true),
+            (42, true),
+            (43, true),
+            (44, true),
+            (45, true),
+            (46, true),
+            (47, true),
+            (48, true),
+            (49, true),
+            (50, true),
+            (51, true),
+            (52, true),
+            (SETTINGS_VERSION, false),
+        ] {
+            let file = Settings {
+                settings_version: version,
+                ..Settings::default()
+            };
+            let loaded = file.sanitized();
+            assert_eq!(loaded.defaults_follow_reported_layout, follows, "version {version}");
+            assert_eq!(loaded.settings_version, SETTINGS_VERSION);
+        }
+        let path = scratch_settings_file();
+        let fresh = Settings::load_from(&path);
+        assert!(fresh.defaults_follow_reported_layout);
+        fresh.save_to(&path);
+        let mut reopened = Settings::load_from(&path);
+        assert!(
+            reopened.defaults_follow_reported_layout,
+            "a save before focus preserves pending defaults"
+        );
+        reopened.defaults_follow_reported_layout = false;
+        reopened.save_to(&path);
+        assert!(!Settings::load_from(&path).defaults_follow_reported_layout);
+        assert!(
+            read_back(&path).get("defaults_follow_reported_layout").is_none(),
+            "only pending work is stored"
+        );
     }
 
     /// The move of the letter shortcuts to the layout's letters runs once

@@ -2443,6 +2443,7 @@ mod tests {
             dir: glam::Vec3::X,
             hfov: 1.2,
             far: 128.0,
+            detached: false,
         };
         let images = HashMap::new();
         let pictures = MapPictures {

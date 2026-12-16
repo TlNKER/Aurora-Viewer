@@ -214,6 +214,8 @@ pub struct ToolbarSettings {
     pub import_bar_filled: bool,
     /// The same for its Ctrl+U.
     pub import_shortcut_given: bool,
+    /// Highland: its Ctrl+U moved to Ctrl+Shift+U (Ctrl+U imports images).
+    pub highland_import_shift_u: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<ToolButton>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

@@ -187,19 +187,39 @@ impl App {
         // a linkset at a time, for its complexity, kept on its root's row
         let mut complexity: HashMap<usize, u32> = HashMap::new();
         let mut linkset: Vec<usize> = Vec::new();
+        // Highland: a HUD keeps its row's figure but stays out of the total,
+        // as the avatar's complexity leaves HUDs out
+        let hud = |world: &crate::world::World, idx: usize| {
+            world
+                .objects
+                .get(idx)
+                .is_some_and(|o| o.is_attachment() && crate::scene::complexity::is_hud_point(o.attachment_point()))
+        };
         for (i, (idx, root)) in prims.iter().enumerate() {
             if *root && !linkset.is_empty() {
                 let value = self.scene.linkset_complexity(&self.world, &linkset);
                 complexity.insert(linkset[0], value);
-                totals.complexity += value;
+                if !hud(&self.world, linkset[0]) {
+                    totals.complexity += value;
+                }
                 linkset.clear();
             }
             linkset.push(*idx);
             if i + 1 == prims.len() {
                 let value = self.scene.linkset_complexity(&self.world, &linkset);
                 complexity.insert(linkset[0], value);
-                totals.complexity += value;
+                if !hud(&self.world, linkset[0]) {
+                    totals.complexity += value;
+                }
             }
+        }
+        // Highland: an avatar's total counts its body too (its visible
+        // bakes, 200 each), so it is the complexity the viewer shows and
+        // reports for it
+        if let Subject::Avatar(id) = self.inspect_ui.subject
+            && let Some(avatar) = self.world.objects.index_of_uuid(&id)
+        {
+            totals.complexity += crate::scene::Scene::highland_body_cost(&self.world, avatar);
         }
         let mut textures: HashSet<Uuid> = HashSet::new();
         let mut rows = Vec::with_capacity(prims.len());
