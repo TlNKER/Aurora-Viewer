@@ -722,9 +722,10 @@ impl Camera {
     /// Highland: eye view (L) is drawn now: asked for, in third person on the
     /// avatar, no other camera over it.
     pub fn highland_eye_active(&self) -> bool {
+        // (a vehicle's scripted camera, llSetCameraParams, is the follow
+        // mode: eye view goes over it as well)
         self.highland_eye_view.is_some()
-            && self.mode == CameraMode::ThirdPerson
-            && self.focus_on_avatar
+            && (self.mode == CameraMode::Follow || self.mode == CameraMode::ThirdPerson && self.focus_on_avatar)
             && self.flycam.is_none()
             && self.free.is_none()
             && self.fixed_view.is_none()
@@ -2936,7 +2937,8 @@ impl Camera {
                     object: self.avatar.seat_id,
                 });
                 self.start_animation(s);
-                if self.force_mouselook && self.vr_mode.is_none() {
+                // (Highland: eye view on, a seat's forced mouselook is not taken)
+                if self.force_mouselook && self.vr_mode.is_none() && self.highland_eye_view.is_none() {
                     self.change_to_mouselook(agent, s, true);
                 }
             }

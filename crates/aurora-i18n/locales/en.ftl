@@ -2811,17 +2811,15 @@ splash-update-closing = Closing the previous version…
 splash-update-installing = Installing the update…
 splash-update-cache = Clearing the cache…
 splash-update-launching = Starting the new version…
-app-aurora-viewer-unable-to-initialize-metal = { "Highland: unable to initialize Metal: " }{ $e }
-app-graphics-start-memory-full =
-    The graphics card has no video memory left for Aurora Viewer: another program holds it.
+app-aurora-viewer-unable-to-initialize-metal = { "Highland: could not initialize Metal: " }{ $e }
+app-graphics-start-memory-full-advice =
+    The graphics card has no video memory left for Highland: another program holds it.
 
     What to try:
-    • close the programs that use the graphics card (another viewer, a game, a video or 3D editor), then start Aurora Viewer again;
-    • on a laptop with two graphics cards, check which one Aurora Viewer runs on.
-
-    The log of this start: { $log }
-app-graphics-start-failed-title = Highland cannot start
-app-graphics-start-failed =
+    • close the programs that use the graphics card (another viewer, a game, a video or 3D editor), then start Highland again;
+    • on a laptop with two graphics cards, check which one Highland runs on.
+app-graphics-start-failed-title = Could not start Highland
+app-graphics-start-failed-advice =
     Highland could not open a graphics card to draw its window.
 
     What to try:
@@ -2831,8 +2829,41 @@ app-graphics-start-failed =
     • restart the PC.
 
     Details: { $e }
+app-graphics-start-log = The log of this start: { $log }
+app-graphics-start-log-session = Highland could not write its log. This start's lines are in a copy that may be deleted once this message is closed: { $log }
+app-graphics-start-no-log = Highland could not write a log of this start: its logs folder may be read-only, or the disk full.
+app-graphics-start-lacks =
+    Highland found { $gpu }, but can't use it: { $why }
 
-    The log of this start: { $log }
+    What to try:
+    • install the newest driver for this card from its maker's website (intel.com, amd.com or nvidia.com): the driver from the computer's maker or from Windows Update can be older, or lack what Highland needs;
+    • restart the PC.
+
+    If the newest driver still lacks it, this card is too old for Highland.
+app-graphics-start-lacks-other =
+    Highland found { $gpu }, but can't use it: { $why }
+
+    What to try:
+    • update the graphics driver: on Linux, a recent Mesa for Intel and AMD cards, or NVIDIA's own driver for an NVIDIA card;
+    • restart the computer.
+
+    If the newest driver still lacks it, this card is too old for Highland.
+app-graphics-start-lacks-dozen =
+    Highland can't use { $gpu }: { $why }
+
+    At this start, Vulkan reached the card only through Windows' compatibility layer (Dozen, from Microsoft's “OpenCL, OpenGL, and Vulkan Compatibility Pack”), not through a driver from the card's maker, and that layer lacks what Highland needs.
+
+    What to try:
+    • install the graphics driver from the card maker's website (intel.com, amd.com or nvidia.com): the driver from the computer's maker or from Windows Update may come without Vulkan;
+    • restart the PC.
+app-graphics-start-lacks-dozen-beside =
+    Highland can't use { $gpu } through Windows' compatibility layer for Vulkan (Dozen, from Microsoft's “OpenCL, OpenGL, and Vulkan Compatibility Pack”): { $why }
+
+    Vulkan also sees another graphics driver on this PC, but Highland couldn't start with it either.
+
+    What to try:
+    • install the newest driver for this card from its maker's website (intel.com, amd.com or nvidia.com);
+    • restart the PC.
 app-gpu-stall-title = Highland: the graphics card is not responding
 app-gpu-stall =
     The graphics card has not finished an image for { $seconds } seconds. Highland still works (the world, the sound, the chat go on) but nothing can be drawn until the card answers again.
@@ -2841,27 +2872,27 @@ app-gpu-stall =
     • wait a little: a graphics driver that resets itself can take several seconds;
     • update the graphics card driver;
     • turn off the overlays of other programs (Discord, Steam, MSI Afterburner…);
-    • at the next start, choose the safe graphics that Aurora will offer.
+    • at the next start, choose the safe graphics that Highland will offer.
 
-    Keep waiting? Yes keeps waiting; No closes Aurora (you are logged out properly).
-app-gpu-stall-software-title = Aurora Viewer is drawing very slowly
+    Keep waiting? Yes keeps waiting; No closes Highland (you are logged out properly).
+app-gpu-stall-software-title = Highland is drawing very slowly
 app-gpu-stall-software =
-    No new image for { $seconds } seconds. No graphics card is drawing the viewer, so the processor (CPU) is doing it instead, and a busy scene can take this long. Aurora is still running: the world, sound and chat carry on.
+    No new image for { $seconds } seconds. No graphics card is drawing the viewer, so the processor (CPU) is doing it instead, and a busy scene can take this long. Highland is still running: the world, sound and chat carry on.
 
     What you can do:
     • Wait a little: the image will come back, slowly.
-    • Next time you start Aurora, choose the safe graphics it offers.
+    • Next time you start Highland, choose the safe graphics it offers.
     • To use your graphics card again, find out why it isn't being used: the login screen and Preferences › Graphics › Graphics card explain.
 
-    Keep waiting? Yes keeps waiting; No closes Aurora and logs you out properly.
+    Keep waiting? Yes keeps waiting; No closes Highland and logs you out properly.
 app-gpu-stall-software-chosen =
-    No new image for { $seconds } seconds. You've chosen a software renderer, so the processor (CPU) is drawing the viewer, and a busy scene can take this long. Aurora is still running: the world, sound and chat carry on.
+    No new image for { $seconds } seconds. You've chosen a software renderer, so the processor (CPU) is drawing the viewer, and a busy scene can take this long. Highland is still running: the world, sound and chat carry on.
 
     What you can do:
     • Wait a little: the image will come back, slowly.
     • To use your graphics card from the next start, choose Automatic in Preferences › Graphics › Graphics card, and remove AURORA_GPU if it is set.
 
-    Keep waiting? Yes keeps waiting; No closes Aurora and logs you out properly.
+    Keep waiting? Yes keeps waiting; No closes Highland and logs you out properly.
 app-gpu-software-title = The processor is drawing the viewer instead of a graphics card
 app-gpu-software-failed = Aurora couldn't open { $gpu }, so the processor (CPU) is drawing every image instead. The viewer will be very slow and may stop responding. The reason is below. A newer graphics driver may help, unless the card is incompatible with Aurora.
 app-gpu-software-cannot-present = { $gpu } can't draw to the viewer's window, so the processor (CPU) is drawing every image instead. The viewer will be very slow and may stop responding. Plug your monitor into the graphics card rather than the motherboard.
