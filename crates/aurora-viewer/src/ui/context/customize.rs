@@ -415,6 +415,8 @@ fn action_key(action: &CtxAction) -> String {
         CtxAction::HideGroup(..) => "HideGroup",
         CtxAction::LeaveGroup(..) => "LeaveGroup",
         CtxAction::GroupChatBlocked(..) => "GroupChatBlocked",
+        CtxAction::GroupInProfile(..) => "GroupInProfile",
+        CtxAction::GroupNotices(..) => "GroupNotices",
         CtxAction::ContactSet(..) => "ContactSet",
         CtxAction::NewContactSet(..) => "NewContactSet",
         CtxAction::MarkAvatars(..) => "MarkAvatars",
