@@ -516,6 +516,10 @@ pub enum Action {
     /// Highland: L: eye view on or off (the view from the eyes, turned by
     /// the mouse, the keys steering as in third person).
     HighlandEyeView,
+    /// Highland: Ctrl+7 raises eye view's camera by 5 cm.
+    HighlandEyeUp,
+    /// Highland: Ctrl+6 lowers eye view's camera by 5 cm.
+    HighlandEyeDown,
     /// Me › Exit (File.Quit, Ctrl+Q).
     Quit,
     Gestures,
@@ -894,6 +898,8 @@ pub fn sections() -> &'static Vec<(&'static str, Vec<(Action, &'static str)>)> {
                 vec![
                     (Action::Mouselook, aurora_i18n::tr!("common-mouselook")),
                     (Action::HighlandEyeView, aurora_i18n::tr!("highland-keybind-eye-view")),
+                    (Action::HighlandEyeUp, aurora_i18n::tr!("highland-keybind-eye-up")),
+                    (Action::HighlandEyeDown, aurora_i18n::tr!("highland-keybind-eye-down")),
                     (Action::ResetCamera, aurora_i18n::tr!("keybinds-return-to-avatar")),
                     (Action::ResetCameraAngles, aurora_i18n::tr!("keybinds-reset-camera-angles")),
                     (Action::FocusSelection, aurora_i18n::tr!("keybinds-focus-selection")),
@@ -1479,6 +1485,8 @@ impl KeyBindings {
             (Action::HighlandShadows, [kalt(K::KeyS, false, false), None]),
             (Action::HighlandSecondCamera, [kmod(K::KeyR, true, false), None]),
             (Action::HighlandEyeView, [k(K::KeyL), None]),
+            (Action::HighlandEyeUp, [kmod(K::Digit7, true, false), None]),
+            (Action::HighlandEyeDown, [kmod(K::Digit6, true, false), None]),
             (Action::Quit, [kmod(K::KeyQ, true, false), None]),
             (Action::TextureLibrary, [kmod(K::Space, true, false), None]),
             (Action::IkEdit, [kmod(K::KeyK, true, false), None]),
@@ -2118,6 +2126,17 @@ impl KeyBindings {
             && b.iter().all(Option::is_none)
         {
             b[0] = l;
+        }
+        // Highland: Ctrl+7 / Ctrl+6 move eye view's camera, unless taken
+        for (action, digit) in [(Action::HighlandEyeUp, KeyCode::Digit7), (Action::HighlandEyeDown, KeyCode::Digit6)] {
+            let key = kmod(digit, true, false);
+            let taken = self.map.iter().any(|(a, b)| *a != action && b.contains(&key));
+            if !taken
+                && let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == action)
+                && b.iter().all(Option::is_none)
+            {
+                b[0] = key;
+            }
         }
         // Highland: Ctrl+R opens the second camera (Always run gave it up)
         if let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == Action::HighlandSecondCamera)

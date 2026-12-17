@@ -6763,6 +6763,14 @@ impl App {
             Action::HighlandImmersive => self.toggle_immersive(),
             // Highland: L: eye view on or off
             Action::HighlandEyeView => self.highland_toggle_eye_view(),
+            // Highland: Ctrl+7 / Ctrl+6: eye view's camera 5 cm up / down
+            Action::HighlandEyeUp | Action::HighlandEyeDown if self.camera.highland_eye_active() => {
+                let step = if action == Action::HighlandEyeUp { 0.05 } else { -0.05 };
+                let h = &mut self.settings.camera.highland_eye_view_height;
+                *h = ((*h + step) * 100.0).round().clamp(-200.0, 200.0) / 100.0;
+                self.settings.save();
+            }
+            Action::HighlandEyeUp | Action::HighlandEyeDown => {}
             // Highland: Ctrl+R opens or closes the second camera
             Action::HighlandSecondCamera => {
                 if self.panels.second_camera {

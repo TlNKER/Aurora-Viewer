@@ -755,7 +755,9 @@ impl Camera {
     }
 
     pub fn needs_animated_eyes(&self, agent: &AgentState, s: &CameraSettings) -> bool {
-        self.mouselook() && (agent.is_sitting() || s.mouselook_follow_eyes)
+        // (Highland: eye view sits at the eyes of this frame's pose too:
+        // without them a seated eye was guessed a metre too high)
+        self.mouselook() && (agent.is_sitting() || s.mouselook_follow_eyes) || self.highland_eye_active()
     }
 
     /// Body-part tracking needs the current skeleton pose before computing
@@ -2577,7 +2579,7 @@ impl Camera {
         if self.highland_eye_active()
             && let Some(look) = self.highland_eye_view
         {
-            let eye = self.mouselook_eye(&world.agent, s, f);
+            let eye = self.mouselook_eye(&world.agent, s, f) + Vec3::Z * s.highland_eye_view_height;
             let base = self.avatar.rotation.unwrap_or(self.avatar.render_rotation);
             let dir = base * Quat::from_rotation_z(look.yaw) * Quat::from_rotation_y(-look.pitch) * Vec3::X;
             self.highland_sent_view = Some((self.position, self.forward()));

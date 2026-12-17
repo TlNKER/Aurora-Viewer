@@ -487,6 +487,9 @@ pub struct CameraSettings {
     pub show_avatar_in_mouselook: bool,
     /// Optional animated eye position; mouse aim never follows head rotation.
     pub mouselook_follow_eyes: bool,
+    /// Highland: eye view's (L) camera this far over the eyes, metres
+    /// (Ctrl+7 raises it, Ctrl+6 lowers it, 5 cm a press).
+    pub highland_eye_view_height: f32,
     /// Move the third-person avatar camera and focus with this animated joint.
     pub third_person_follow_joint: Option<CameraFollowJoint>,
     /// Strength of the selected joint's translation, in percent (100 = full).
@@ -590,6 +593,7 @@ impl Default for CameraSettings {
             enable_mouselook: true,
             show_avatar_in_mouselook: false,
             mouselook_follow_eyes: false,
+            highland_eye_view_height: 0.0,
             third_person_follow_joint: None,
             third_person_follow_intensity: 100,
             wheel_exits_mouselook: true,
