@@ -17213,6 +17213,7 @@ highland-group-image-remove = Use the group's own image
 highland-keybind-shadows = Ray tracing on / off
 highland-keybind-second-camera = Second camera on / off
 highland-keybind-import-images = Import images
+highland-keybind-eye-view = Eye view (look with the mouse, steer with the keys)
 highland-wind-volume = Wind (flying)
 highland-wind-volume-help = The wind's whoosh while you fly, and the weather's wind outdoors. Its own volume, under the Ambient volume.
 highland-appearance-xml-export-avatar = Save appearance as XML…

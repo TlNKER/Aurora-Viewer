@@ -916,7 +916,8 @@ impl AgentState {
     }
 
     pub fn controls(&self, input: &MoveInput, cam: &crate::camera::Camera, far: f32) -> AgentControls {
-        let at = cam.forward();
+        // Highland: in eye view (L) the third-person camera under it
+        let (center, at) = cam.highland_sent_view();
         let left = cam.view_up().cross(at).normalize_or(Vec3::Y);
         let cam_up = at.cross(left).normalize_or(Vec3::Z);
         // The Legacy Viewer sends the pitched frame rotation in mouselook; the drawn body stays yaw-only.
@@ -929,7 +930,7 @@ impl AgentState {
             control_flags: self.control_flags(input, cam.mouselook()),
             body_rotation,
             head_rotation: cam.head_rotation(self),
-            camera_center: cam.position,
+            camera_center: center,
             camera_at: at,
             camera_left: left,
             camera_up: cam_up,

@@ -266,7 +266,8 @@ impl App {
                     Some(crate::camera::VrView::FirstPerson | crate::camera::VrView::Avatar)
                 )
         } else {
-            self.camera.mouselook()
+            // (Highland: eye view holds the cursor as mouselook does)
+            self.camera.mouselook() || self.camera.highland_eye_active()
         }
     }
 

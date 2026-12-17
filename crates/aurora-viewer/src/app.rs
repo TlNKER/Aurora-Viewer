@@ -5877,9 +5877,32 @@ impl App {
             self.cycle_gamepad_view();
             return;
         }
+        // Highland: mouselook ends eye view
+        self.camera.highland_eye_view = None;
         self.camera.toggle_mouselook(&mut self.world.agent, &self.settings.camera);
         let ml = self.camera.mouselook();
         self.set_mouselook_grab(ml);
+    }
+
+    /// Highland: L: eye view on or off: the view from the eyes, turned by the
+    /// mouse like mouselook's (the cursor held the same way, Alt gives it
+    /// back), while the simulator and a vehicle are told of a third-person
+    /// camera: the arrow keys turn and steer as they do in third person, and
+    /// a vehicle steered by the mouse in mouselook is not.
+    fn highland_toggle_eye_view(&mut self) {
+        if self.vr_mode.is_some() {
+            return;
+        }
+        if self.camera.highland_eye_view.is_some() {
+            self.camera.highland_eye_view = None;
+            self.set_mouselook_grab(false);
+            return;
+        }
+        if self.camera.mouselook() {
+            self.camera.toggle_mouselook(&mut self.world.agent, &self.settings.camera);
+        }
+        self.camera.highland_eye_view = Some(crate::camera::HighlandEyeLook::default());
+        self.set_mouselook_grab(true);
     }
 
     /// Mouse motion: mouselook, camera drags (steering, Alt), right drag orbit.
@@ -5936,6 +5959,11 @@ impl App {
             // Alt held: the grab tool has the free cursor, the view stays
             if !self.alt_cursor.free() {
                 self.camera.look(dx, dy, s, &mut self.world.agent);
+            }
+        } else if self.camera.highland_eye_active() {
+            // Highland: eye view turns with the mouse (not with Alt held)
+            if !self.alt_cursor.free() {
+                self.camera.highland_eye_look(dx, dy, s);
             }
         } else if self.mouse_mode == MouseMode::Orbit {
             self.camera.orbit_drag(dx, dy, s, &mut self.world.agent);
@@ -6718,6 +6746,8 @@ impl App {
             }
             // Highland: ½ turns immersive mode on or off
             Action::HighlandImmersive => self.toggle_immersive(),
+            // Highland: L: eye view on or off
+            Action::HighlandEyeView => self.highland_toggle_eye_view(),
             // Highland: Ctrl+R opens or closes the second camera
             Action::HighlandSecondCamera => {
                 if self.panels.second_camera {
@@ -14312,7 +14342,9 @@ impl App {
                 self.scene
                     .update_land_overlays(&mut gfx.renderer, &self.world, overlays, &self.palette);
                 self.scene.set_first_person(
-                    (self.camera.first_person_view() && studio_view.is_none()).then_some(self.settings.camera.show_avatar_in_mouselook),
+                    // (Highland: eye view hides the head as mouselook does)
+                    ((self.camera.first_person_view() || self.camera.highland_eye_active()) && studio_view.is_none())
+                        .then_some(self.settings.camera.show_avatar_in_mouselook),
                 );
                 self.scene.update_portal_clipping(&mut gfx.renderer, &self.world);
                 // (the frame's water clock, as FrameParams::time below)

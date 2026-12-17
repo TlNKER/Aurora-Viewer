@@ -178,6 +178,14 @@ fn angle_between(a: Vec3, b: Vec3) -> f32 {
     a.dot(b).clamp(-1.0, 1.0).acos()
 }
 
+/// Highland: where eye view looks (L), from the avatar's own facing (its
+/// seat's turn included): radians, the yaw to the left, the pitch up.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HighlandEyeLook {
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CameraMode {
     ThirdPerson,
@@ -394,6 +402,11 @@ pub struct Camera {
     pub target: Vec3,
     pub fov_y: f32,
     pub near: f32,
+    /// Highland: eye view (L), where it looks; None while off.
+    pub highland_eye_view: Option<HighlandEyeLook>,
+    /// Highland: in eye view, the third-person camera (position, forward)
+    /// the simulator is told of instead of the drawn one.
+    highland_sent_view: Option<(Vec3, Vec3)>,
     vr_mode: Option<VrView>,
     seat_camera_heading: Option<f32>,
     vr_seat_turn: f32,
@@ -551,6 +564,8 @@ impl Default for Camera {
             target: Vec3::new(128.0, 128.0, 28.0),
             fov_y: DEFAULT_FOV,
             near: 0.1,
+            highland_eye_view: None,
+            highland_sent_view: None,
             vr_mode: None,
             seat_camera_heading: None,
             vr_seat_turn: 0.0,
@@ -702,6 +717,34 @@ impl Camera {
 
     pub fn mouselook(&self) -> bool {
         self.mode == CameraMode::Mouselook
+    }
+
+    /// Highland: eye view (L) is drawn now: asked for, in third person on the
+    /// avatar, no other camera over it.
+    pub fn highland_eye_active(&self) -> bool {
+        self.highland_eye_view.is_some()
+            && self.mode == CameraMode::ThirdPerson
+            && self.focus_on_avatar
+            && self.flycam.is_none()
+            && self.free.is_none()
+            && self.fixed_view.is_none()
+            && self.vr_mode.is_none()
+    }
+
+    /// Highland: the mouse turns eye view's look, as mouselook's (`look`).
+    pub fn highland_eye_look(&mut self, dx: f32, dy: f32, sensitivity: f32) {
+        if let Some(look) = &mut self.highland_eye_view {
+            let k = DRAG_RATE * sensitivity;
+            look.yaw = (look.yaw - dx * k).rem_euclid(std::f32::consts::TAU);
+            look.pitch = (look.pitch - dy * k).clamp(-1.45, 1.45);
+        }
+    }
+
+    /// The camera the simulator is told of (AgentUpdate): the drawn one, but
+    /// in eye view the third-person camera under it, so a vehicle and its
+    /// scripts see a third-person camera.
+    pub fn highland_sent_view(&self) -> (Vec3, Vec3) {
+        self.highland_sent_view.unwrap_or((self.position, self.forward()))
     }
 
     /// LLAgentCamera::cameraMouselook: visibility changes only once the
@@ -2526,6 +2569,20 @@ impl Camera {
     /// Once per frame, after the avatar moved (LLAgentCamera::updateCamera).
     pub fn update(&mut self, world: &mut World, s: &CameraSettings, f: &FrameInput) {
         self.update_moving(world, s, f);
+        // Highland: eye view (L): the third-person camera is computed as
+        // ever (and told to the simulator), the view drawn from the eyes,
+        // turned by the mouse from the avatar's facing (its seat's)
+        self.highland_sent_view = None;
+        if self.highland_eye_active()
+            && let Some(look) = self.highland_eye_view
+        {
+            let eye = self.mouselook_eye(&world.agent, s, f);
+            let base = self.avatar.rotation.unwrap_or(self.avatar.render_rotation);
+            let dir = base * Quat::from_rotation_z(look.yaw) * Quat::from_rotation_y(-look.pitch) * Vec3::X;
+            self.highland_sent_view = Some((self.position, self.forward()));
+            self.position = eye;
+            self.target = eye + dir.normalize_or(Vec3::X);
+        }
         // the imposed view, over whatever the frame did to the camera
         if let Some(fixed) = self.fixed_view {
             // (the smoothing and the avatar's walk may have moved the eye:

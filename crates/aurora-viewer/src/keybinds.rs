@@ -513,6 +513,9 @@ pub enum Action {
     HighlandShadows,
     /// Highland: Ctrl+R opens or closes the second camera.
     HighlandSecondCamera,
+    /// Highland: L: eye view on or off (the view from the eyes, turned by
+    /// the mouse, the keys steering as in third person).
+    HighlandEyeView,
     /// Me › Exit (File.Quit, Ctrl+Q).
     Quit,
     Gestures,
@@ -890,6 +893,7 @@ pub fn sections() -> &'static Vec<(&'static str, Vec<(Action, &'static str)>)> {
                 aurora_i18n::tr!("common-camera"),
                 vec![
                     (Action::Mouselook, aurora_i18n::tr!("common-mouselook")),
+                    (Action::HighlandEyeView, aurora_i18n::tr!("highland-keybind-eye-view")),
                     (Action::ResetCamera, aurora_i18n::tr!("keybinds-return-to-avatar")),
                     (Action::ResetCameraAngles, aurora_i18n::tr!("keybinds-reset-camera-angles")),
                     (Action::FocusSelection, aurora_i18n::tr!("keybinds-focus-selection")),
@@ -1474,6 +1478,7 @@ impl KeyBindings {
             // Highland: Alt+S turns ray tracing on or off
             (Action::HighlandShadows, [kalt(K::KeyS, false, false), None]),
             (Action::HighlandSecondCamera, [kmod(K::KeyR, true, false), None]),
+            (Action::HighlandEyeView, [k(K::KeyL), None]),
             (Action::Quit, [kmod(K::KeyQ, true, false), None]),
             (Action::TextureLibrary, [kmod(K::Space, true, false), None]),
             (Action::IkEdit, [kmod(K::KeyK, true, false), None]),
@@ -2104,6 +2109,15 @@ impl KeyBindings {
             && b.iter().all(Option::is_none)
         {
             b[0] = kmod(KeyCode::Enter, true, false);
+        }
+        // Highland: L for eye view, unless something else took it
+        let l = k(KeyCode::KeyL);
+        let l_taken = self.map.iter().any(|(a, b)| *a != Action::HighlandEyeView && b.contains(&l));
+        if !l_taken
+            && let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == Action::HighlandEyeView)
+            && b.iter().all(Option::is_none)
+        {
+            b[0] = l;
         }
         // Highland: Ctrl+R opens the second camera (Always run gave it up)
         if let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == Action::HighlandSecondCamera)
