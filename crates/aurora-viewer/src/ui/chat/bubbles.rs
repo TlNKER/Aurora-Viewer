@@ -180,6 +180,11 @@ fn system_pill(ui: &mut egui::Ui, env: &mut LineEnv, line: &crate::world::ChatLi
 
 /// One line of a conversation as a bubble. `names`: the sender's name opens
 /// each group (several people write here); an object's always does.
+/// Highland: my bubbles end with my picture on the right, as others' start
+/// with theirs on the left (a click on it opens my profile), and keep the
+/// same room off the edge.
+const HIGHLAND_OWN_PICTURE: bool = true;
+
 pub(super) fn draw(ui: &mut egui::Ui, env: &mut LineEnv, line: &crate::world::ChatLine, look: view::Look, mark: Option<Mark>, names: bool) {
     let (p, world) = (env.p, env.world);
     ui.spacing_mut().item_spacing.y = 2.0;
@@ -235,7 +240,9 @@ pub(super) fn draw(ui: &mut egui::Ui, env: &mut LineEnv, line: &crate::world::Ch
     // the same inset of the theme's spacing on both sides: the pictures off
     // the left edge, my bubbles off the right one (and its scroll bar)
     let inset = ui.spacing().item_spacing.x;
-    let lead = if own { inset } else { inset + PIC + PIC_GAP };
+    // Highland: my bubbles keep the room of a picture off the right edge, as
+    // others' off the left, my own picture closing my group there
+    let lead = if own && !HIGHLAND_OWN_PICTURE { inset } else { inset + PIC + PIC_GAP };
     let max_bubble = ((w - lead) * MAX_SHARE).max(80.0);
 
     if (names || object) && look.header && !own {
@@ -397,6 +404,20 @@ pub(super) fn draw(ui: &mut egui::Ui, env: &mut LineEnv, line: &crate::world::Ch
             egui::epaint::RectShape::filled(rect, corners, fill).into()
         };
         ui.painter().set(behind, shape);
+        // Highland: my picture after my last bubble, my profile on a click
+        if own && look.tail && HIGHLAND_OWN_PICTURE && !avatar.is_nil() {
+            let pic = egui::Rect::from_min_size(egui::pos2(rect.right() + PIC_GAP, rect.bottom() - PIC), egui::Vec2::splat(PIC));
+            sender_picture(ui, env, line, pic, &name, avatar, false, logged);
+            let resp = ui.interact(pic, ui.scope_id().with("sender"), egui::Sense::click());
+            line_name_menu(&resp, p, world, avatar, env.names, line, env.menu);
+            if resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(aurora_i18n::tr!("common-view-profile"))
+                .clicked()
+            {
+                super::super::profile::request_open_in(ui.ctx(), env.names, avatar);
+            }
+        }
         if !own && look.tail {
             let pic = egui::Rect::from_min_size(egui::pos2(rect.left() - PIC_GAP - PIC, rect.bottom() - PIC), egui::Vec2::splat(PIC));
             sender_picture(ui, env, line, pic, &name, avatar, object, logged);
