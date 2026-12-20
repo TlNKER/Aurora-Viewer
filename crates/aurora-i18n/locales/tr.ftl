@@ -1,3 +1,10 @@
+### Messages that follow the Second Life viewer's and Firestorm's interface take
+### their text, in English and in its translations, from those viewers'
+### indra/newview/skins/default/xui/<lang>/ files (Copyright (C) Linden
+### Research, Inc. and The Phoenix Firestorm Project, Inc.; no notice in those
+### files: originally the sources' LICENSE, LGPL 2.1), distributed here under
+### GPL-3.0-or-later. See NOTICE.md.
+
 ## Turkish localization based on the draft by SmurfCat1234 (branch localization-review of their fork, Aurora-Viewer/Aurora-Viewer#4220).
 
 language-name = Türkçe
@@ -6268,7 +6275,6 @@ ui-options-private-edit-beam = Düzenleme ışınını gizle
 ui-options-private-edit-beam-help = Nesneleri düzenlerken veya tutarken ışını hem kendi ekranınızda hem de başkaları için tamamen gizler. Seçim hedefi ipuçlarını ve verme/bırakma ışınlarını etkilemez.
 ui-options-private-look-at-help = Başkaları sizi baktığınız yer yerine dümdüz ileri bakarken görür
 ui-options-private-local-look-at = Hiç hedef gönderme, bana bile
-ui-options-private-local-look-at-help = Avatarınızın başı ve gözleri, kendi görünümünüzde de, baktığınız şeye doğru değil dümdüz ileri bakar. Yukarıdaki ayarla birlikte hiçbir şey gönderilmez
 ui-options-limit-look-at-distance = Baştan uzaklığı sınırla
 ui-options-head-follows-mouse = Baş fareyi takip eder
 ui-options-head-vertical-range = Dikey aralık
@@ -7519,7 +7525,6 @@ login-camera-limits-title = Kamera sınırları yeniden açık
 login-camera-limits = Legacy Viewer'daki gibi kamera yeniden çizme mesafesi içinde kalır ve duvarların ve nesnelerin önünde durur. Bunu yeniden kapatmak için: Tercihler › Kamera › Davranış, “Kısıtsız kamera” ve “Kamera çarpışmalarını kapat”.
 login-camera-limits-ok = Tamam
 login-camera-limits-preferences = Kamera tercihleri
-ui-perf-downloaded = İndirildi
 common-teleport-2 = Işınla
 common-teleport-accepted = Işınlama kabul edildi…
 world-mod-teleporting = Işınlanılıyor…
@@ -7612,7 +7617,6 @@ common-empty-trash = Çöpü Boşalt
 ui-options-clear-cache = Önbelleği temizle
 ui-options-cache-folder = Konum
 ui-options-cache-folder-help = Önbelleğin klasörü. Yeni bir klasör bir sonraki başlatmada uygulanır; eski klasördeki önbellek o zaman kaldırılır ve gerektikçe yeniden indirilir.
-ui-options-cache-folder-next-start = Bir sonraki başlatmada: { $path } (geçerli önbellek kaldırılacak)
 ui-options-change-folder = Klasörü Değiştir
 ui-options-default-folder = Varsayılan klasör
 ui-profile-real-life = Gerçek Hayat
@@ -8803,7 +8807,6 @@ ui-bars-conversations-open = Açık sohbetler
 ui-bars-conversations-no-nearby-flash = Yakındaki sohbet için yanıp sönme
 ui-bars-unread = { $value0 }{ " (" }{ $unread }{ " okunmamış)" }
 ui-options-mb-of-video-memory-detected = { $value0 }{ " MB video belleği tespit edildi" }
-ui-perf-active-queued = { $value0 }{ " aktif · " }{ $value1 }{ " kuyrukta" }
 ui-environment-skies-waters-day-cycles = { $value0 }{ " gökyüzü · " }{ $value1 }{ " su · " }{ $value2 }{ " gün döngüsü" }
 ui-land-access-entries-imported = { $value0 }{ " kayıt içeri aktarıldı." }
 build-mod-object-s-sent-to-trash = { $value0 }{ " nesne Çöp'e gönderildi" }
@@ -14042,10 +14045,7 @@ blender-live-title = LiveMesh
 blender-live-invalid-source = Geçersiz veya yinelenen canlı nesne tanımlayıcısı.
 blender-live-connection = Bağlantı
 blender-live-objects = Nesneler
-blender-live-plugins = Eklentiler
-blender-shape-send = Şeklimle bir iskelet ekle
 import-preview-bend = Test bükümü (°)
-blender-shape-apply = Şeklimi seçili iskelete uygula
 blender-shape-missing = Önce giyilen şekil ve envanter hakları yüklenmelidir.
 blender-shape-no-modify = Bu şekil Second Life'ta değiştirilemez. Aktarım kullanılamıyor.
 blender-shape-sending = Şekil aktarılıyor…
@@ -14053,9 +14053,7 @@ blender-shape-changed = Giyilen şekil veya değiştirme hakları değişti. Akt
 blender-shape-failed = Şekil aktarımı başarısız oldu: { $error }
 blender-shape-invalid = Bu şekil geçerli, kullanılabilir bir avatar tanımlamasını içermemektedir.
 blender-shape-too-large = Bu şekil 8 MiB aktarım sınırını aşıyor.
-blender-live-bundled-version = Aurora LiveMesh { $version }
 blender-live-detect = Blender'ı Ara
-blender-live-choose-blender = Blender'a Kur…
 blender-live-choose-executable = Eklentiyi kurmak için Blender çalıştırılabilir dosyasını seçin
 blender-live-choosing = Blender çalıştırılabilir dosyasını seçin…
 blender-live-checking = Seçilen Blender denetleniyor…
@@ -14080,7 +14078,6 @@ blender-live-invalid-executable = Blender çalıştırılabilir dosyasını seç
 blender-live-installer-timeout = Blender zamanında bitmedi. İşlemi tekrar deneyin. Önceki dosyalar kurulum sırasında yedeklenir.
 blender-live-installer-no-report = Blender bu işlemi tamamlayamadı. Bu çalıştırılabilir dosyanın normal başladığını denetleyin, ardından tekrar deneyin.
 blender-live-empty = Bu önizlemede nesne yok.
-blender-live-visible = Bu nesneyi avatarımda göster
 blender-live-upload = İçeri Aktar
 blender-live-restore = Kaldırılan nesneleri geri getir
 blender-live-upload-frozen = LiveMesh anlık kopyası. Sonraki canlı düzenlemeler bu taslağı değiştirmez. Yeni bir anlık kopya için yeniden İçeri Aktar'ı kullanın.
@@ -14107,7 +14104,6 @@ blender-live-invalid-color = Boş yüzey veya geçersiz malzeme rengi.
 blender-live-invalid-weights = Ağırlıksız köşe, geçersiz normal veya geçersiz eklem dizini.
 blender-live-invalid-revision = Revizyonlar bir bağlantı içinde artmalıdır.
 blender-live-port = Port
-blender-live-addon-outdated = Blender eklentisi güncel değil ve bağlanamıyor. Eklentiler sekmesinden güncelleyin, ardından Blender'ı yeniden başlatın.
 blender-live-stopped = Önizleme devre dışı
 blender-live-start = Önizlemeyi etkinleştir
 blender-live-stop = Durdur ve kaldır
@@ -14120,7 +14116,6 @@ blender-live-counts =
         [one] { $triangles } üçgen
        *[other] { $triangles } üçgen
     }
-blender-live-revision = Revizyon { $revision }
 blender-live-error = Önizleme: { $error }
 blender-live-no-avatar = Avatarınız henüz kullanılamıyor. Göründükten sonra tekrar gönderin.
 blender-live-instructions = Blender'da Aurora LiveMesh'i kurun, örgülerinizi seçin, ardından Sidebar › Aurora › Connect to Aurora'yı açın.
@@ -14184,17 +14179,6 @@ blender-live-invalid-link = Geçersiz canlı nesne üst öğe ilişkisi.
 blender-object-root = { $name } (kök)
 blender-object-child = { $name } — şuna bağlı: { $root }
 blender-object-child-frame = Köke göre konum ve dönüş: { $root }
-blender-live-linkset-counts =
-    { $objects ->
-        [one] { $objects } nesne
-       *[other] { $objects } nesne
-    } · { $prims ->
-        [one] { $prims } prim
-       *[other] { $prims } prim
-    } · { $triangles ->
-        [one] { $triangles } üçgen
-       *[other] { $triangles } üçgen
-    }
 blender-object-linkset = { $name } — kök #1 · { $prims } prim
 blender-object-linked-prim = #{ $number } · { $name }
 inventory-bulk-permissions = Toplu izinler

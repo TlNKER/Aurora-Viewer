@@ -111,6 +111,18 @@ pub fn metalfx_reactive_supported() -> bool {
 pub fn metalfx_reactive_wanted(setting: bool) -> bool {
     metalfx::reactive_wanted(setting)
 }
+/// Whether MetalFX interpolates frames now: Preferences reads it each
+/// frame, since MetalFX can refuse an interpolator after the device opened
+/// (`MetalFxSupport::Failed`).
+pub fn metalfx_fg_support() -> MetalFxSupport {
+    metalfx_fg::support()
+}
+/// MetalFX generates frames: the setting (`RenderSettings::metalfx_fg`),
+/// unless `AURORA_METALFX_FG` overrides it for this launch (metalfx_fg.rs),
+/// and only on macOS.
+pub fn metalfx_fg_wanted(setting: bool) -> bool {
+    metalfx_fg::wanted(setting)
+}
 /// DLSS frame generation is wanted, for the setting given:
 /// `AURORA_DLSS_FG` wins over it (what `RenderSettings::frame_generation`
 /// asks), so that Preferences shows its status when the variable turns it on.
@@ -139,6 +151,7 @@ mod fsr;
 pub mod gi;
 pub mod gpu_alloc;
 pub mod gpu_cull;
+pub mod gpu_diagnostics;
 pub mod gpu_outside;
 mod gtao;
 mod helpers;
@@ -152,6 +165,7 @@ pub mod look_thumbs;
 pub mod looks;
 pub mod main_thread;
 mod metalfx;
+mod metalfx_fg;
 mod motion_blur;
 mod motion_debug;
 mod motion_history;
@@ -234,6 +248,7 @@ pub mod water_sea;
 pub mod water_shore;
 mod water_wake;
 pub use rt_shadows::LampQuality;
+pub use rt_shadows::ab_records_off;
 pub use thumbnail::{THUMBNAIL_MAX, Thumbnail};
 pub use vr_control::{HeadPose, VrState};
 /// Whether a VR headset is ready now (`xr_device::headset_ready`), for the

@@ -1,3 +1,10 @@
+### Messages that follow the Second Life viewer's and Firestorm's interface take
+### their text, in English and in its translations, from those viewers'
+### indra/newview/skins/default/xui/<lang>/ files (Copyright (C) Linden
+### Research, Inc. and The Phoenix Firestorm Project, Inc.; no notice in those
+### files: originally the sources' LICENSE, LGPL 2.1), distributed here under
+### GPL-3.0-or-later. See NOTICE.md.
+
 ## European Portuguese localization based on the draft by SmurfCat1234 (branch localization-review of their fork, Aurora-Viewer/Aurora-Viewer#4220).
 
 language-name = Português (Portugal)
@@ -6288,7 +6295,6 @@ ui-options-private-edit-beam = Ocultar feixe de edição
 ui-options-private-edit-beam-help = Oculta completamente o feixe ao editar ou agarrar objetos, tanto no seu ecrã como para os outros. Não altera as indicações do alvo nem os feixes ao dar ou largar objetos.
 ui-options-private-look-at-help = Os outros veem-no a olhar em frente em vez de para onde olha
 ui-options-private-local-look-at = Não enviar nenhum alvo, nem sequer para mim
-ui-options-private-local-look-at-help = A cabeça e os olhos do seu avatar olham em frente em vez de para o que olha, também na sua própria vista. Com a definição acima, nada é enviado
 ui-options-limit-look-at-distance = Limitar a distância à cabeça
 ui-options-head-follows-mouse = A cabeça segue o rato
 ui-options-head-vertical-range = Amplitude vertical
@@ -7533,7 +7539,6 @@ login-camera-limits-title = Os limites da câmara estão de novo ativos
 login-camera-limits = Como no Legacy Viewer, a câmara volta a ficar dentro da distância de visão e para diante das paredes e dos objetos. Para voltar a desativar isto: Preferências › Câmara › Comportamento, «Câmara sem restrições» e «Desativar as colisões da câmara».
 login-camera-limits-ok = OK
 login-camera-limits-preferences = Preferências da câmara
-ui-perf-downloaded = Transferido
 common-teleport-2 = Teleporte
 common-teleport-accepted = Teleporte aceite…
 world-mod-teleporting = A teleportar…
@@ -7626,7 +7631,6 @@ common-empty-trash = Esvaziar o Lixo
 ui-options-clear-cache = Limpar a cache
 ui-options-cache-folder = Localização
 ui-options-cache-folder-help = A pasta da cache. Uma nova pasta aplica-se no próximo arranque; a cache da antiga é então removida e transferida novamente conforme necessário.
-ui-options-cache-folder-next-start = No próximo arranque: { $path } (a cache atual será removida)
 ui-options-change-folder = Mudar de pasta
 ui-options-default-folder = Pasta predefinida
 ui-profile-real-life = Vida real
@@ -8822,7 +8826,6 @@ ui-bars-conversations-open = Abrir conversas
 ui-bars-conversations-no-nearby-flash = Não piscar para o chat local
 ui-bars-unread = { $value0 }{ " (" }{ $unread }{ " não lidas)" }
 ui-options-mb-of-video-memory-detected = { $value0 }{ " MB de memória de vídeo detetados" }
-ui-perf-active-queued = { $value0 }{ " ativos · " }{ $value1 }{ " em fila" }
 ui-environment-skies-waters-day-cycles = { $value0 }{ " céus · " }{ $value1 }{ " águas · " }{ $value2 }{ " ciclos diurnos" }
 ui-land-access-entries-imported = { $value0 }{ " entradas importadas." }
 build-mod-object-s-sent-to-trash = { $value0 }{ " objeto(s) enviado(s) para o Lixo" }
@@ -14085,10 +14088,7 @@ blender-live-title = LiveMesh
 blender-live-invalid-source = Identificador de objeto em direto inválido ou duplicado.
 blender-live-connection = Ligação
 blender-live-objects = Objetos
-blender-live-plugins = Plugins
-blender-shape-send = Adicionar um esqueleto com a minha forma
 import-preview-bend = Testar a dobra (°)
-blender-shape-apply = Aplicar a minha forma ao esqueleto selecionado
 blender-shape-missing = A forma vestida e as suas permissões de inventário têm de ser carregadas primeiro.
 blender-shape-no-modify = Esta forma não pode ser modificada no Second Life. O envio não está disponível.
 blender-shape-sending = A enviar a forma…
@@ -14096,9 +14096,7 @@ blender-shape-changed = A forma vestida ou a sua permissão Modificar mudou. Env
 blender-shape-failed = O envio da forma falhou: { $error }
 blender-shape-invalid = Esta forma não contém uma definição de avatar válida e utilizável.
 blender-shape-too-large = Esta forma excede o limite de envio de 8 MiB.
-blender-live-bundled-version = Aurora LiveMesh { $version }
 blender-live-detect = Procurar o Blender
-blender-live-choose-blender = Instalar no Blender…
 blender-live-choose-executable = Escolha o executável do Blender para instalar o plug-in
 blender-live-choosing = A escolher o executável do Blender…
 blender-live-checking = A verificar o Blender selecionado…
@@ -14123,7 +14121,6 @@ blender-live-invalid-executable = Escolha o executável do Blender (blender.exe 
 blender-live-installer-timeout = O Blender não terminou a tempo. Repita a operação. Os ficheiros anteriores são salvaguardados durante a instalação.
 blender-live-installer-no-report = O Blender não conseguiu concluir esta operação. Verifique se este executável arranca normalmente e tente novamente.
 blender-live-empty = Nenhum objeto nesta pré-visualização.
-blender-live-visible = Mostrar este objeto no meu avatar
 blender-live-upload = Importar
 blender-live-restore = Restaurar objetos removidos
 blender-live-upload-frozen = Captura LiveMesh. As edições em direto seguintes não alteram este rascunho. Use Importar novamente para uma nova captura.
@@ -14150,7 +14147,6 @@ blender-live-invalid-color = Superfície vazia ou cor de material inválida.
 blender-live-invalid-weights = Vértice sem peso, normal inválida ou índice de articulação inválido.
 blender-live-invalid-revision = As revisões têm de aumentar dentro de uma ligação.
 blender-live-port = Porta
-blender-live-addon-outdated = O plug-in do Blender está desatualizado e não consegue ligar-se. Atualize-o no separador Plugins e reinicie o Blender.
 blender-live-stopped = Pré-visualização desativada
 blender-live-start = Ativar a pré-visualização
 blender-live-stop = Parar e remover
@@ -14163,7 +14159,6 @@ blender-live-counts =
         [one] { $triangles } triângulo
        *[other] { $triangles } triângulos
     }
-blender-live-revision = Revisão { $revision }
 blender-live-error = Pré-visualização: { $error }
 blender-live-no-avatar = O seu avatar ainda não está disponível. Envie novamente depois de ele aparecer.
 blender-live-instructions = No Blender, instale o Aurora LiveMesh, selecione as suas malhas e abra Sidebar › Aurora › Connect to Aurora.
@@ -14227,17 +14222,6 @@ blender-live-invalid-link = Parentesco de objeto em direto inválido.
 blender-object-root = { $name } (raiz)
 blender-object-child = { $name } — vinculado a { $root }
 blender-object-child-frame = Posição e rotação em relação à raiz: { $root }
-blender-live-linkset-counts =
-    { $objects ->
-        [one] { $objects } objeto
-       *[other] { $objects } objetos
-    } · { $prims ->
-        [one] { $prims } prim
-       *[other] { $prims } prims
-    } · { $triangles ->
-        [one] { $triangles } triângulo
-       *[other] { $triangles } triângulos
-    }
 blender-object-linkset = { $name } — raiz #1 · { $prims } prims
 blender-object-linked-prim = #{ $number } · { $name }
 inventory-bulk-permissions = Permissões em massa

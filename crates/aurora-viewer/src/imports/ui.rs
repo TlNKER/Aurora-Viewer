@@ -34,6 +34,7 @@ pub(crate) mod launcher;
 mod live_card;
 pub(crate) mod local_status;
 mod preview_column;
+pub(in crate::imports) use preview_column::{lowest, remember_floor};
 mod source_root;
 mod studio;
 mod try_band;
@@ -797,6 +798,9 @@ fn texture(
                 view,
                 Vec2::new(ui.available_width(), 260.0),
             );
+            // the middle-drag pans the 3D view: not the auto-scroll of
+            // Preferences › Accessibility › Scrolling in the list around it
+            crate::ui::scroll_area::claim_middle(ui, &response);
             widgets::local_texture::paint(ui, p, response.rect);
             preview_camera_controls(ui, p, view);
         } else {

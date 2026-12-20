@@ -197,15 +197,6 @@ pub(in crate::imports::ui) fn card_face(p: &Palette) -> egui::Color32 {
     p.panel.lerp_to_gamma(p.raised, 0.7)
 }
 
-/// A well cut into `surface` for the buttons it holds (the type strip, the
-/// answered tips): about ten steps under it, toward the bar, where the
-/// near-black field was seventeen and too harsh, and the frosted tries the
-/// glass's own tone (human request, round 14 grid test, measured on
-/// captures: glass 41 44 54, field 24 27 35).
-pub(in crate::imports::ui) fn recess(p: &Palette, surface: egui::Color32) -> egui::Color32 {
-    surface.lerp_to_gamma(p.bar, 0.45)
-}
-
 /// The hairline round each card (round 14, board 2 "A"); in high contrast
 /// the light border every island takes (`widgets::border_stroke`).
 pub(in crate::imports::ui) fn card_stroke(p: &Palette) -> egui::Stroke {
@@ -404,6 +395,10 @@ pub(in crate::imports::ui) fn card_header(
             p.muted,
         );
         if cut { response.on_hover_text(description) } else { response }
+    } else if !description.is_empty() {
+        // no room to draw it at all: the whole description on hover, as
+        // when it is cut short
+        response.on_hover_text(description)
     } else {
         response
     };
@@ -603,7 +598,7 @@ pub(super) fn texture(ui: &mut egui::Ui, p: &Palette, entry: &mut Entry, prefs: 
 /// Firestorm's floater_animation_bvh_preview.xml types the loop's ends in
 /// percent and in frames; here they are typed in seconds, snapped to the
 /// file's frames when it has them, with the frame and the percent written
-/// under each (a visible difference, noted in TASKS.md).
+/// under each (a visible difference, noted in the AV plan).
 pub(super) fn animation(ui: &mut egui::Ui, p: &Palette, animation: &mut Animation, bvh: Option<&BvhInfo>, joint_count: usize) {
     let mut info = aurora_i18n::tr!(
         "import-animation-info",
@@ -677,13 +672,18 @@ fn priority_ladder(ui: &mut egui::Ui, p: &Palette, priority: &mut i32) {
     for value in 0..=6 {
         let left = rect.left() + pad + value as f32 * (cell + gap);
         let cell_rect = egui::Rect::from_min_size(egui::pos2(left, rect.top() + pad), Vec2::new(cell, 28.0));
+        let label = aurora_i18n::tr!("import-priority-value", value = value);
         let response = ui
             .interact(cell_rect, ui.scope_id().with(("priority_cell", value)), egui::Sense::click())
-            .on_hover_text(aurora_i18n::tr!("import-priority-value", value = value));
+            .on_hover_text(&label);
         if response.clicked() {
             *priority = value;
         }
         let chosen = *priority == value;
+        // a screen reader hears each cell as a choice of the set, with its
+        // priority and whether it is the one chosen (`widgets::radio`'s role)
+        let enabled = ui.is_enabled();
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, chosen, &label));
         // the shared choice switch's parts (coherence mockup, board 3)
         if chosen {
             ui.painter().rect_filled(cell_rect, radius, p.raised);
@@ -865,7 +865,7 @@ pub(super) fn checks_card(
                     } else {
                         (left_words(*kind), String::new())
                     };
-                    if settled_row(ui, p, *fixed, &head, &detail) {
+                    if settled_row(ui, p, *kind, *fixed, &head, &detail) {
                         undo = Some(*kind);
                     }
                 }
@@ -977,32 +977,17 @@ fn tip_face(p: &Palette) -> egui::Color32 {
     check_face(p).lerp_to_gamma(p.warn, 0.07)
 }
 
-/// A tip's fix: amber, outlined, on the tip's amber face.
+/// A tip's fix: the shared button in a wash of amber, on the tip's amber
+/// face (it takes the buttons' light border in high contrast).
 fn tip_fix_button(ui: &mut egui::Ui, p: &Palette, label: &str) -> egui::Response {
-    const HEIGHT: f32 = 26.0;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), egui::FontId::proportional(12.5), p.amber);
-    let size = Vec2::new(10.0 + 14.0 + 6.0 + galley.size().x + 12.0, HEIGHT);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let radius = ui.visuals().widgets.inactive.corner_radius;
-    let lit = if response.hovered() { 0.26 } else { 0.16 };
-    ui.painter().rect_filled(rect, radius, tip_face(p).lerp_to_gamma(p.amber, lit));
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        egui::Stroke::new(1.0, p.amber.gamma_multiply(0.45)),
-        egui::StrokeKind::Inside,
-    );
-    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 17.0, rect.center().y), Vec2::splat(14.0));
-    super::studio::paint_icon(ui, "check", icon, p.amber);
-    ui.painter().galley(
-        egui::pos2(icon.right() + 6.0, rect.center().y - galley.size().y * 0.5),
-        galley,
-        p.amber,
-    );
-    response
+    crate::ui::widgets::action_button(
+        ui,
+        p,
+        "check",
+        label,
+        crate::ui::widgets::ActionKind::SoftCaution,
+        Vec2::new(0.0, 26.0),
+    )
 }
 
 /// Leaving a tip as it is: words alone, lit on hover.
@@ -1017,12 +1002,12 @@ pub(super) fn tip_text_button(ui: &mut egui::Ui, p: &Palette, label: &str) -> eg
 }
 
 /// The tips answered, as one group: single lines in a recess of the card
-/// (`recess`, no longer the near-black field: human request, round 14 grid
+/// (`widgets::recess`, no longer the near-black field: human request, round 14 grid
 /// test), each lifted back to the card's own face, thin gaps between them.
 fn settled_group(ui: &mut egui::Ui, p: &Palette, rows: impl FnOnce(&mut egui::Ui)) {
     let width = ui.available_width();
     egui::Frame::new()
-        .fill(recess(p, card_face(p)))
+        .fill(widgets::recess(p, card_face(p)))
         .corner_radius(ui.visuals().window_corner_radius)
         .inner_margin(egui::Margin::same(3))
         .show(ui, |ui| {
@@ -1035,7 +1020,7 @@ fn settled_group(ui: &mut egui::Ui, p: &Palette, rows: impl FnOnce(&mut egui::Ui
 /// One answered tip on one line: its check (green when fixed, muted when
 /// left), its head, its detail beside it (the whole line on hover when cut)
 /// and Undo. Returns whether Undo was pressed.
-fn settled_row(ui: &mut egui::Ui, p: &Palette, fixed: bool, head: &str, detail: &str) -> bool {
+fn settled_row(ui: &mut egui::Ui, p: &Palette, kind: crate::imports::checks::Kind, fixed: bool, head: &str, detail: &str) -> bool {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 34.0), egui::Sense::hover());
     let small = ui.visuals().widgets.inactive.corner_radius;
@@ -1059,7 +1044,9 @@ fn settled_row(ui: &mut egui::Ui, p: &Palette, fixed: bool, head: &str, detail: 
     let undo_area = egui::Rect::from_min_max(egui::pos2(rect.right() - 120.0, rect.top()), rect.max - Vec2::new(4.0, 0.0));
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(("import_settled_undo", head))
+            // the check's kind, not its words, names the Undo: two rows
+            // may read alike in some language
+            .id_salt(("import_settled_undo", kind))
             .max_rect(undo_area)
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
@@ -1277,8 +1264,13 @@ fn done_words(kind: crate::imports::checks::Kind) -> (String, String) {
         Kind::JointPositions => (aurora_i18n::tr!("import-check-joints-done"), ""),
         Kind::LargeTexture => (aurora_i18n::tr!("import-check-large-done"), ""),
         Kind::BlendWithoutAlpha => (aurora_i18n::tr!("import-check-blend-done"), ""),
-        Kind::SilenceStart | Kind::SilenceEnd => (
-            aurora_i18n::tr!("import-check-silence-done"),
+        // each end its own words: both can be trimmed, each with its Undo
+        Kind::SilenceStart => (
+            aurora_i18n::tr!("import-check-silence-start-done"),
+            aurora_i18n::tr!("import-check-silence-done-detail"),
+        ),
+        Kind::SilenceEnd => (
+            aurora_i18n::tr!("import-check-silence-end-done"),
             aurora_i18n::tr!("import-check-silence-done-detail"),
         ),
         Kind::TooLong => (aurora_i18n::tr!("import-check-too-long-done"), ""),
