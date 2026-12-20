@@ -6881,6 +6881,11 @@ impl App {
             }
             // Highland: ½ turns immersive mode on or off
             Action::HighlandImmersive => self.toggle_immersive(),
+            // Highland: Shift+§: the name tags shown or hidden, immersive or not
+            Action::HighlandNameTags => {
+                self.settings.show_name_tags = !self.settings.show_name_tags;
+                self.settings.save();
+            }
             // Highland: L: eye view on or off
             Action::HighlandEyeView => self.highland_toggle_eye_view(),
             // Highland: Ctrl+7 / Ctrl+6: eye view's camera 5 cm up / down
@@ -21937,9 +21942,11 @@ impl App {
                 self.plates.probe = ui::nameplate::level_log().then_some(self.world.agent_id);
                 self.update_plate_hover(&ctx);
                 let chat_bubbles = self.chat_bubbles();
-                // Highland: name tags stay in immersive mode (HIGHLAND_IMMERSIVE)
+                // Highland: name tags stay in immersive mode (HIGHLAND_IMMERSIVE),
+                // unless hidden (World › Hide name tags, Shift+§): then as
+                // outside it, the chat bubbles without the tags
                 let avatar_tags = ui::hud::avatar_tags(
-                    self.interface.immersive,
+                    self.interface.immersive && self.settings.show_name_tags,
                     HIGHLAND_IMMERSIVE || self.settings.immersive_name_tags,
                     self.settings.show_name_tags,
                 );
