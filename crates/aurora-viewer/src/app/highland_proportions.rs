@@ -411,7 +411,10 @@ impl App {
 
             // height, sex, build and the lengths
             let mut panel = ui.new_child(egui::UiBuilder::new().max_rect(right).layout(egui::Layout::top_down(egui::Align::Min)));
-            let ui = &mut panel;
+            crate::ui::scroll_area::ScrollArea::vertical()
+                .id_salt("highland_proportions_panel")
+                .auto_shrink([false, false])
+                .show(&mut panel, |ui| {
             ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-height")).size(11.0).strong().color(p.muted));
             match &measured {
                 Some(body) => {
@@ -493,8 +496,58 @@ impl App {
                         ui.end_row();
                     }
                 });
+            // the widths and depths the overlay draws, as the build makes them
+            ui.add_space(10.0);
+            ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-widths")).size(11.0).strong().color(p.muted));
+            let girth_names = [
+                aurora_i18n::tr!("highland-proportions-neck"),
+                aurora_i18n::tr!("highland-proportions-shoulders"),
+                aurora_i18n::tr!("highland-proportions-chest"),
+                aurora_i18n::tr!("highland-proportions-waist"),
+                aurora_i18n::tr!("highland-proportions-hips"),
+                aurora_i18n::tr!("highland-proportions-thigh"),
+                aurora_i18n::tr!("highland-proportions-knee"),
+                aurora_i18n::tr!("highland-proportions-calf"),
+                aurora_i18n::tr!("highland-proportions-ankle"),
+            ];
+            let arm_names = [
+                aurora_i18n::tr!("highland-proportions-upper-arm"),
+                aurora_i18n::tr!("highland-proportions-forearm"),
+            ];
+            let mut rows: Vec<(&str, (f32, f32), f32)> = GIRTHS
+                .iter()
+                .zip(girth_names)
+                .map(|(g, name)| (name, if male { g.male } else { g.female }, widened(ui_state.build, g.level)))
+                .collect();
+            for (i, name) in arm_names.into_iter().enumerate() {
+                let (female, male_size) = ARMS[i];
+                rows.push((name, if male { male_size } else { female }, widened(ui_state.build, Level::At(0.0))));
+            }
+            egui::Grid::new("highland_proportions_widths")
+                .num_columns(3)
+                .spacing(Vec2::new(10.0, 4.0))
+                .show(ui, |ui| {
+                    for text in [
+                        "",
+                        aurora_i18n::tr!("highland-proportions-width"),
+                        aurora_i18n::tr!("highland-proportions-depth"),
+                    ] {
+                        ui.label(RichText::new(text).size(10.5).strong().color(p.muted));
+                    }
+                    ui.end_row();
+                    let h = measured.as_ref().map(|b| b.height());
+                    for (name, (width, depth), factor) in rows {
+                        ui.label(RichText::new(name).size(11.5).color(p.ink));
+                        for percent in [width, depth] {
+                            let text = h.map_or("–".to_owned(), |h| format!("{:.0}", percent / 100.0 * factor * h * 100.0));
+                            ui.label(RichText::new(text).size(11.5).color(CYAN));
+                        }
+                        ui.end_row();
+                    }
+                });
             ui.add_space(8.0);
             ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-note")).size(10.5).color(p.muted));
+                });
         });
         self.highland_proportions.stage.highland_fixed = None;
         if !open {
