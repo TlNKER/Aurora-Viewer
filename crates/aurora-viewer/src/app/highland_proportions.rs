@@ -279,7 +279,7 @@ impl App {
             stage.worn = true;
             stage.single = true;
             stage.picking = false;
-            stage.bar_face = false;
+            stage.own_bar = false;
             stage.player = false;
             stage.upright = true;
             stage.light = self.settings.stage_light;
