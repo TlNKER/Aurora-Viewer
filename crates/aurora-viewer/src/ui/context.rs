@@ -697,6 +697,8 @@ pub enum CtxAction {
     /// Change our display name (LLFloaterDisplayName).
     DisplayName,
     HoverHeight,
+    /// Highland: the Proportions floater.
+    HighlandProportions,
     OpenAppearance {
         tab: usize,
         editing: bool,

@@ -191,6 +191,28 @@ impl View {
         let y = (rect.center().y - at.y) / (rect.height() * 0.5).max(1.0) * half;
         (eye, (forward + right * x + up * y).normalize())
     }
+
+    /// Highland: where a point of the model's space shows in a preview drawn
+    /// over `rect` (the inverse of `ray`); None behind the camera.
+    pub fn highland_project(&self, model: &Model, rect: egui::Rect, point: Vec3) -> Option<egui::Pos2> {
+        let aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
+        let (eye, center) = self.camera(model, aspect);
+        let forward = (center - eye).normalize_or(Vec3::NEG_X);
+        let right = forward.cross(Vec3::Z).normalize_or(Vec3::Y);
+        let up = right.cross(forward);
+        let d = point - eye;
+        let depth = d.dot(forward);
+        if depth <= 1e-4 {
+            return None;
+        }
+        let half = (FOV_Y * 0.5).tan();
+        let x = d.dot(right) / depth / (half * aspect);
+        let y = d.dot(up) / depth / half;
+        Some(egui::pos2(
+            rect.center().x + x * rect.width() * 0.5,
+            rect.center().y - y * rect.height() * 0.5,
+        ))
+    }
 }
 /// Vertical field of view of the previews, in radians.
 const FOV_Y: f32 = 0.75;

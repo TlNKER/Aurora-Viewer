@@ -384,6 +384,9 @@ pub struct StageModel {
     own: Vec<Own>,
     /// The bones at rest.
     still: Arc<[Mat4]>,
+    /// Highland: the wearer's skeleton at rest (shape and mesh joint
+    /// offsets), for the Proportions floater; empty when nothing is worn.
+    rest: Arc<[Mat4]>,
     images: HashMap<Uuid, (PreviewRevision, Arc<Image>)>,
     meshes: HashMap<(Uuid, usize), Arc<Vec<aurora_assets::MeshFace>>>,
 }
@@ -771,6 +774,7 @@ impl Building {
             joints: rig.len(),
             own,
             still: Arc::from([]),
+            rest: Arc::from(skeleton.as_deref().unwrap_or(&[])),
             images,
             meshes,
         };
@@ -977,6 +981,11 @@ impl StageModel {
     /// The bones at rest.
     pub fn still(&self) -> &Arc<[Mat4]> {
         &self.still
+    }
+
+    /// Highland: the wearer's joints at rest (empty when nothing is worn).
+    pub fn highland_rest(&self) -> &[Mat4] {
+        &self.rest
     }
 
     /// The box of a unit, as its bones are.

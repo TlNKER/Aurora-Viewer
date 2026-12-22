@@ -961,6 +961,11 @@ impl App {
                 self.settings.save();
             }
             CtxAction::DisplayName => self.display_name_ui.open(&self.egui_ctx),
+            CtxAction::HighlandProportions => ui::widgets::open_floater(
+                &self.egui_ctx,
+                super::highland_proportions::WINDOW,
+                &mut self.highland_proportions.open,
+            ),
             CtxAction::HoverHeight => ui::widgets::open_floater(&self.egui_ctx, ui::hover_height::WINDOW, &mut self.hover_height_ui.open),
             CtxAction::ReportAbuse(target) => self.open_report_abuse(target),
             CtxAction::CreateLandmark => self.open_create_landmark(None),

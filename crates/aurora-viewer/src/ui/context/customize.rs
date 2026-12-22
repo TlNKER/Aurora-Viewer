@@ -386,6 +386,7 @@ fn action_key(action: &CtxAction) -> String {
         CtxAction::EditTerrain => "EditTerrain",
         CtxAction::DisplayName => "DisplayName",
         CtxAction::HoverHeight => "HoverHeight",
+        CtxAction::HighlandProportions => "HighlandProportions",
         CtxAction::OpenAppearance { .. } => "OpenAppearance",
         CtxAction::OpenPeople(..) => "OpenPeople",
         CtxAction::ZoomAvatar(..) => "ZoomAvatar",

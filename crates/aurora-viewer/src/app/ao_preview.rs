@@ -135,7 +135,7 @@ impl App {
     /// What we wear on a preview stage (not the HUDs), with our own body
     /// first where it shows (looked at again every `BODY_PARTS`, `body`
     /// keeping when and what): our avatar's index and the roots.
-    fn own_outfit_roots(&self, now: std::time::Instant, body: &mut Option<(std::time::Instant, bool)>) -> Option<(usize, Vec<Uuid>)> {
+    pub(super) fn own_outfit_roots(&self, now: std::time::Instant, body: &mut Option<(std::time::Instant, bool)>) -> Option<(usize, Vec<Uuid>)> {
         let w = &self.world;
         let own = w.objects.index_of_uuid(&w.agent_id)?;
         let mut roots: Vec<Uuid> = super::inspect::worn_roots(w, &w.agent_id)

@@ -229,6 +229,7 @@ mod about;
 mod animation_explorer;
 mod ao;
 mod ao_preview;
+mod highland_proportions;
 mod app_links;
 mod area_search;
 mod attention;
@@ -1610,6 +1611,8 @@ pub struct App {
     /// The AO window's pass ran this frame (`ao_preview_stage`): without it
     /// (the interface hidden, a full-frame photo view), the copy goes.
     ao_preview_seen: bool,
+    /// Highland: the Proportions floater (app/highland_proportions.rs).
+    highland_proportions: highland_proportions::ProportionsUi,
     /// The import window's pass ran this frame (`import_own_stage`):
     /// without it its preview copy goes (app/ao_preview.rs).
     import_preview_seen: bool,
@@ -3035,6 +3038,7 @@ impl App {
             import_preview_seen: false,
             import_preview_body: None,
             ao_preview_seen: false,
+            highland_proportions: Default::default(),
             ao_catalog: Default::default(),
             ao_bootstrap: Default::default(),
             ao_runtime: Default::default(),
@@ -24745,6 +24749,7 @@ impl App {
                     self.settings.save();
                 }
                 self.demo_inspect();
+                self.highland_proportions_window(&ctx, &p);
                 self.inspect_window(&ctx, &p);
                 self.blacklist_window(&ctx, &p);
                 self.group_titles_window(&ctx, &p);

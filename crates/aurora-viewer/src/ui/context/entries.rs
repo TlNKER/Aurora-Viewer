@@ -1190,6 +1190,12 @@ fn appearance_submenu(ui: &mut Builder, f: &Facts) {
             f.worn_shape.is_some(),
             CtxAction::EditWorn(f.worn_shape.unwrap_or_default()),
         );
+        ui.item_if(
+            "ruler",
+            aurora_i18n::tr!("highland-proportions-menu"),
+            f.worn_shape.is_some(),
+            CtxAction::HighlandProportions,
+        );
         // The whole avatar, in the place of the shape-only "Export shape
         // XML" it replaces (human choice, 2026-11-25): a shape creator took
         // that one for the whole appearance, and the whole file holds the

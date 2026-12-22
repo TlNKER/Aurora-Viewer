@@ -121,6 +121,11 @@ pub struct StageUi {
     /// What is outlined as pointed at, kept while it fades out.
     fading: Option<Pointed>,
     looked: f64,
+    /// Highland: the camera held at this yaw and pitch, not steered (the
+    /// Proportions floater's front and side views).
+    pub highland_fixed: Option<(f32, f32)>,
+    /// Highland: the view, its rectangle and frame of the last `show`.
+    highland_last: Option<(View, Rect, Frame)>,
 }
 
 /// What is pointed at: an object, or a prim of the one alone.
@@ -164,6 +169,8 @@ impl Default for StageUi {
             over: None,
             fading: None,
             looked: 0.0,
+            highland_fixed: None,
+            highland_last: None,
         }
     }
 }
@@ -225,6 +232,14 @@ impl StageUi {
         if joints.is_some() {
             self.live = joints;
         }
+    }
+
+    /// Highland: where a point of the model's space (the wearer's skeleton)
+    /// shows in the view drawn last.
+    pub fn highland_project(&self, point: glam::Vec3) -> Option<egui::Pos2> {
+        let (view, rect, frame) = self.highland_last?;
+        let model = self.stage.model().ok()?;
+        view.highland_project(&model.model, rect, (point - frame.center) / frame.radius.max(1e-4))
     }
 
     /// What the pointer is on in the view.
@@ -291,6 +306,7 @@ impl StageUi {
         };
         let frame = self.stand(ui, id, &model, standing);
         let view = self.view(p, &frame, view_rect, free, middle);
+        self.highland_last = Some((view, view_rect, frame));
         if self.picking {
             self.look(ui, &resp, &model, &frame, &view, view_rect, standing);
         } else {
@@ -349,6 +365,15 @@ impl StageUi {
     /// closer; the arrows do the same with the keyboard.
     fn steer(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: Rect, middle: Vec2) {
         let camera = &mut self.camera;
+        if let Some((yaw, pitch)) = self.highland_fixed {
+            *camera = Camera {
+                yaw,
+                pitch,
+                zoom: 1.0,
+                pan: [0.0, 0.0],
+            };
+            return;
+        }
         let shift = ui.input(|i| i.modifiers.shift);
         let d = resp.drag_delta();
         let moving = resp.dragged_by(PointerButton::Secondary) || resp.dragged_by(PointerButton::Middle) || (shift && resp.dragged());
