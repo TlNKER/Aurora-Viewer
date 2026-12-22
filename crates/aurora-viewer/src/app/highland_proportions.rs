@@ -147,17 +147,17 @@ const ANKLE: usize = 6;
 const TOE: usize = 7;
 
 impl Body {
-    fn of(rig: &crate::scene::anim::Rig, rest: &[Mat4], floor: f32) -> Option<Body> {
+    /// `height` is Edit Shape's, standing on the floor: the skull joint
+    /// sits well below a mesh head's top, so the skeleton can't give it.
+    fn of(rig: &crate::scene::anim::Rig, rest: &[Mat4], floor: f32, height: f32) -> Option<Body> {
         let joints: Vec<Option<Vec3>> = NAMES
             .iter()
             .map(|name| rig.names.get(*name).and_then(|&j| rest.get(j)).map(|m| m.w_axis.truncate()))
             .collect();
-        let (head, skull) = (joints[HEAD]?, joints[SKULL]?);
+        joints[HEAD]?;
+        joints[SKULL]?;
         joints[PELVIS]?;
-        // LLAvatarAppearance::computeBodySize takes the skull's offset √2
-        // times: the top of the head
-        let top = skull.z + (std::f32::consts::SQRT_2 - 1.0) * (skull.z - head.z);
-        (top - floor > 0.3).then_some(Body { floor, top, joints })
+        (height > 0.3).then_some(Body { floor, top: floor + height, joints })
     }
 
     fn height(&self) -> f32 {
@@ -188,7 +188,7 @@ impl Body {
         let shoulder_z = self.both(|s| Some(self.side(s, SHOULDER)?.z));
         let crotch = self.crotch();
         [
-            self.joints[HEAD].map(|head| self.top - (head.z - 0.05 * h)),
+            self.joints[HEAD].map(|head| self.top - (head.z - 0.03 * h)),
             dist(self.side(LEFT, SHOULDER), self.side(RIGHT, SHOULDER)).map(|d| d + 0.07 * h),
             shoulder_z.zip(crotch).map(|(s, c)| s + 0.01 * h - c),
             crotch.map(|c| c - self.floor),
@@ -197,7 +197,7 @@ impl Body {
             self.both(|s| dist(self.side(s, WRIST), self.side(s, FINGER))).map(|d| d + 0.012 * h),
             self.both(|s| {
                 let (ankle, toe) = (self.side(s, ANKLE)?, self.side(s, TOE)?);
-                Some((toe - ankle).truncate().length() + 0.05 * h)
+                Some((toe - ankle).truncate().length() + 0.035 * h)
             }),
         ]
     }
@@ -307,7 +307,7 @@ impl App {
         let model = self.highland_proportions.stage.stage.model().ok().cloned();
         let measured = model.as_ref().and_then(|m| {
             let floor = m.frame(None, m.still()).low;
-            Body::of(&self.world.avatar_lib.rig, m.highland_rest(), floor)
+            Body::of(&self.world.avatar_lib.rig, m.highland_rest(), floor, sl_height)
         });
 
         let ui_state = &mut self.highland_proportions;
@@ -488,14 +488,6 @@ impl App {
                     ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-loading")).color(p.muted));
                 }
             }
-            ui.label(
-                RichText::new(aurora_i18n::tr!(
-                    "highland-proportions-sl-height",
-                    value = aurora_i18n::number(sl_height as f64, 2)
-                ))
-                .size(11.0)
-                .color(p.muted),
-            );
             ui.add_space(8.0);
             let mut chosen = male;
             ui.horizontal(|ui| {
