@@ -90,13 +90,6 @@ const GIRTHS: [Girth; 9] = [
 /// Upper arm and forearm, width then depth.
 const ARMS: [((f32, f32), (f32, f32)); 2] = [((5.3, 5.6), (6.0, 6.3)), ((4.5, 4.8), (5.0, 5.3))];
 
-/// The sliders: Body, Torso, Legs.
-const SLIDERS: [(&str, &[i32]); 3] = [
-    ("body", &[33, 34, 637, 682]),
-    ("torso", &[649, 678, 683, 36, 38, 693, 675, 676, 157]),
-    ("legs", &[652, 692, 37, 795, 841, 515]),
-];
-
 /// Our skeleton at rest, in the stage's space.
 struct Body {
     floor: f32,
@@ -257,6 +250,12 @@ fn param(id: i32) -> Option<&'static catalog::Param> {
 }
 
 impl App {
+    /// Whether Edit Shape is drawn inside the Proportions floater this frame
+    /// (and not in its own).
+    pub(super) fn highland_proportions_hosts_shape(&self) -> bool {
+        self.highland_proportions.open && self.shape_ui.open && self.in_world()
+    }
+
     pub(super) fn highland_proportions_window(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
         if !self.highland_proportions.open || !self.in_world() {
             if self.highland_proportions.stage.stage.model().is_ok() {
@@ -275,6 +274,8 @@ impl App {
             let w = &self.world;
             let group = |root: &uuid::Uuid| super::inspect::stage_group(w, root);
             let stage = &mut self.highland_proportions.stage;
+            // follow Edit Shape's sliders closely
+            stage.stage.highland_look_again = Some(std::time::Duration::from_millis(100));
             stage.stage.update(w, &self.scene, &roots, group, Place::Worn(own), ctx, now);
             stage.worn = true;
             stage.single = true;
@@ -299,11 +300,6 @@ impl App {
             let shape = self.world.avatar_lib.shape_params.shape_weights(&weights, &self.world.avatar_lib.rig);
             crate::scene::shape::body_size(&self.world.avatar_lib.rig, &shape.local_pos, &shape.scale).1 + 0.195
         };
-        let editable = self
-            .shape_ui
-            .draft
-            .as_ref()
-            .is_some_and(|d| d.pending.is_none() && d.can_modify(&self.world));
         let model = self.highland_proportions.stage.stage.model().ok().cloned();
         let measured = model.as_ref().and_then(|m| {
             let floor = m.frame(None, m.still()).low;
@@ -315,7 +311,8 @@ impl App {
         let guide = if male { &MALE } else { &FEMALE };
         let guides = [
             guide.head,
-            guide.shoulders,
+            // the only width among the lengths: the build widens it
+            guide.shoulders * widened(ui_state.build, Level::Shoulders),
             guide.torso,
             guide.leg,
             guide.upper_arm,
@@ -332,116 +329,59 @@ impl App {
                 Some((yours.as_ref()? / (g * h) - 1.0) * 100.0)
             })
             .collect();
-        let off = |i: usize| offs[i].is_some_and(|o| o.abs() > OFF);
         // the slider that changes each length
-        let flagged: Vec<i32> = [
-            (0, 682),
-            (1, 36),
-            (2, 38),
-            (3, 692),
-            (4, 693),
-            (5, 693),
-            (6, 675),
-            (7, 515),
-        ]
-        .iter()
-        .filter(|(i, _)| off(*i))
-        .map(|(_, id)| *id)
-        .collect();
+        const SLIDER: [i32; 8] = [682, 36, 38, 692, 693, 693, 675, 515];
 
         let mut open = true;
-        let mut changes: Vec<(i32, f32)> = Vec::new();
         let mut edit_shape = false;
-        let mut save = false;
-        let dirty = self.shape_ui.draft.as_ref().is_some_and(|d| d.dirty());
-        let sex_shown = if male { 2 } else { 1 };
+        let mut shape_out: Option<(Vec<ui::shape::Action>, Vec<i32>)> = None;
+        let shape_open = self.shape_ui.open;
+        let shape_controls: ui::shape::AppearanceControls = (&self.settings).into();
         let mut floater = crate::ui::widgets::Floater::new(
             WINDOW,
             aurora_i18n::tr!("highland-proportions-title"),
             egui::pos2(120.0, 80.0),
-            Vec2::new(1040.0, 660.0),
+            Vec2::new(1280.0, 720.0),
         )
         .help(aurora_i18n::tr!("highland-proportions-help"));
-        floater.min_size = Vec2::new(820.0, 480.0);
+        floater.min_size = Vec2::new(1000.0, 520.0);
         floater.show(ctx, p, &mut open, |ui| {
             let full = ui.available_rect_before_wrap();
             ui.allocate_rect(full, egui::Sense::hover());
-            let left = Rect::from_min_size(full.min, Vec2::new(250.0, full.height()));
+            let left = Rect::from_min_size(full.min, Vec2::new(400.0, full.height()));
             let right = Rect::from_min_max(egui::pos2(full.right() - 250.0, full.top()), full.max);
             let middle = Rect::from_min_max(egui::pos2(left.right() + 8.0, full.top()), egui::pos2(right.left() - 8.0, full.bottom()));
 
-            // the sliders
-            let mut column = ui.new_child(egui::UiBuilder::new().max_rect(left).layout(egui::Layout::top_down(egui::Align::Min)));
-            if !editable {
-                let text = if self.shape_ui.draft.is_some() {
-                    aurora_i18n::tr!("highland-proportions-readonly")
-                } else {
-                    aurora_i18n::tr!("highland-proportions-edit-hint")
-                };
-                column.label(RichText::new(text).size(11.5).color(p.muted));
-                if self.shape_ui.draft.is_none()
-                    && crate::ui::widgets::primary_button_sized(
-                        &mut column,
-                        p,
-                        aurora_i18n::tr!("highland-proportions-edit"),
-                        Vec2::new(left.width() - 8.0, 28.0),
-                    )
-                    .clicked()
+            // Edit Shape itself, drawn here: the views follow its sliders
+            let mut column = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(left)
+                    .id_salt("shape")
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            if shape_open {
+                shape_out = Some(ui::shape::show_in(
+                    Some(&mut column),
+                    ctx,
+                    p,
+                    &mut self.world,
+                    &mut self.shape_ui,
+                    shape_controls,
+                ));
+            } else {
+                column.label(RichText::new(aurora_i18n::tr!("highland-proportions-edit-hint")).size(11.5).color(p.muted));
+                column.add_space(4.0);
+                if crate::ui::widgets::primary_button_sized(
+                    &mut column,
+                    p,
+                    aurora_i18n::tr!("highland-proportions-edit"),
+                    Vec2::new(left.width() - 8.0, 28.0),
+                )
+                .clicked()
                 {
                     edit_shape = true;
                 }
-                column.add_space(4.0);
-            } else if crate::ui::widgets::primary_button_sized(
-                &mut column,
-                p,
-                aurora_i18n::tr!("highland-proportions-save"),
-                Vec2::new(left.width() - 8.0, 28.0),
-            )
-            .on_hover_text(aurora_i18n::tr!("highland-proportions-save-tip"))
-            .clicked()
-                && dirty
-            {
-                save = true;
             }
-            crate::ui::scroll_area::ScrollArea::vertical()
-                .id_salt("highland_proportions_sliders")
-                .auto_shrink([false, false])
-                .show(&mut column, |ui| {
-                    ui.add_enabled_ui(editable, |ui| {
-                        for (group, ids) in SLIDERS {
-                            let title = match group {
-                                "body" => aurora_i18n::tr!("highland-proportions-body"),
-                                "torso" => aurora_i18n::tr!("highland-proportions-torso"),
-                                _ => aurora_i18n::tr!("highland-proportions-legs"),
-                            };
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(title.to_uppercase()).size(11.0).strong().color(p.muted));
-                            for id in ids.iter().copied() {
-                                let Some(param) = param(id).filter(|param| param.sex & sex_shown != 0) else {
-                                    continue;
-                                };
-                                let value = weights.get(&id).copied().unwrap_or(param.default).clamp(param.min, param.max);
-                                let marked = flagged.contains(&id);
-                                let mut percent = (value - param.min) / (param.max - param.min) * 100.0;
-                                ui.horizontal(|ui| {
-                                    let label = RichText::new(param.labels().0).size(12.0);
-                                    let label = if marked { label.color(CYAN).strong() } else { label.color(p.ink) };
-                                    ui.add_sized(Vec2::new(96.0, 18.0), egui::Label::new(label).truncate());
-                                    ui.spacing_mut().slider_width = (ui.available_width() - 44.0).max(60.0);
-                                    let r = ui.add(egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false));
-                                    ui.label(
-                                        RichText::new(format!("{percent:.0}"))
-                                            .size(11.5)
-                                            .color(if marked { CYAN } else { p.muted }),
-                                    );
-                                    if r.changed() {
-                                        changes.push((id, param.min + (param.max - param.min) * percent / 100.0));
-                                    }
-                                });
-                            }
-                        }
-                    });
-                });
 
             // the two views and the guide over them
             let half = (middle.width() - 8.0) * 0.5;
@@ -546,7 +486,10 @@ impl App {
                             Some(o) => (format!("{o:+.0}%"), p.success),
                             None => ("–".to_owned(), p.muted),
                         };
-                        ui.label(RichText::new(text).size(11.5).strong().color(color));
+                        let r = ui.label(RichText::new(text).size(11.5).strong().color(color));
+                        if let Some(slider) = param(SLIDER[i]) {
+                            r.on_hover_text(aurora_i18n::tr!("highland-proportions-slider", name = slider.labels().0));
+                        }
                         ui.end_row();
                     }
                 });
@@ -557,18 +500,17 @@ impl App {
         if !open {
             self.highland_proportions.open = false;
         }
-        if !changes.is_empty()
-            && let Some(draft) = &mut self.shape_ui.draft
-        {
-            for (id, value) in changes {
-                if let Some(param) = param(id) {
-                    draft.set(param, value);
-                }
+        if let Some((actions, visible)) = shape_out {
+            // as app.rs does after Edit Shape's own floater
+            if (self.shape_ui.hints, self.shape_ui.feet) != (self.settings.shape_show_hints, self.settings.shape_height_feet) {
+                self.settings.shape_show_hints = self.shape_ui.hints;
+                self.settings.shape_height_feet = self.shape_ui.feet;
+                self.settings.save();
             }
-            self.shape_ui.changed(&mut self.world);
-        }
-        if save {
-            self.shape_action(ui::shape::Action::Save(None));
+            self.shape_ui.request_hints(&self.world, &self.scene.jobs, ctx, &visible);
+            for action in actions {
+                self.shape_action(action);
+            }
         }
         if edit_shape && let Some(item) = crate::shape_editor::worn_shape(&self.world) {
             self.open_shape_editor(item);

@@ -105,6 +105,9 @@ pub struct Stage {
     /// The `extra` the shown model carries, and that of the one under way.
     extra_shown: Option<Uuid>,
     extra_asked: Option<Uuid>,
+    /// Highland: how soon to look at the objects again, when not
+    /// `LOOK_AGAIN` (the Proportions floater follows Edit Shape's sliders).
+    pub highland_look_again: Option<Duration>,
 }
 
 impl Default for Stage {
@@ -124,6 +127,7 @@ impl Default for Stage {
             extra_taken: 0,
             extra_shown: None,
             extra_asked: None,
+            highland_look_again: None,
         }
     }
 }
@@ -219,12 +223,13 @@ impl Stage {
             self.extra_taken = worn;
             self.looked = None;
         }
-        if self.asked.is_some() || self.looked.is_some_and(|at| now.duration_since(at) < LOOK_AGAIN) {
-            ctx.request_repaint_after(LOOK_AGAIN);
+        let look_again = self.highland_look_again.unwrap_or(LOOK_AGAIN);
+        if self.asked.is_some() || self.looked.is_some_and(|at| now.duration_since(at) < look_again) {
+            ctx.request_repaint_after(look_again);
             return;
         }
         self.looked = Some(now);
-        ctx.request_repaint_after(LOOK_AGAIN);
+        ctx.request_repaint_after(look_again);
         let groups: Vec<Group> = roots.iter().filter_map(group).collect();
         let mut input = Input::capture(world, scene, &groups, place);
         if let Some(extra) = &self.extra {

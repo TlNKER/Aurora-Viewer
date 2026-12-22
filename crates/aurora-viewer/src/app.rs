@@ -24312,10 +24312,16 @@ impl App {
                 timed!("shape_ui.update", self.shape_ui.update(&mut self.world, &self.scene, &ctx));
                 let shape_preferences = (self.shape_ui.hints, self.shape_ui.feet);
                 let shape_group = self.shape_ui.group;
-                let (shape_actions, visible) = timed!(
-                    "shape::show",
-                    ui::shape::show(&ctx, &p, &mut self.world, &mut self.shape_ui, (&self.settings).into())
-                );
+                // Highland: while the Proportions floater is open, Edit Shape is
+                // drawn inside it (app/highland_proportions.rs)
+                let (shape_actions, visible) = if self.highland_proportions_hosts_shape() {
+                    (Vec::new(), Vec::new())
+                } else {
+                    timed!(
+                        "shape::show",
+                        ui::shape::show(&ctx, &p, &mut self.world, &mut self.shape_ui, (&self.settings).into())
+                    )
+                };
                 timed!("demo_shape_drag", self.demo_shape_drag());
                 if shape_preferences != (self.shape_ui.hints, self.shape_ui.feet) {
                     self.settings.shape_show_hints = self.shape_ui.hints;

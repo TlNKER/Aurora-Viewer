@@ -225,6 +225,20 @@ fn category_wheel(
 }
 
 pub fn show(ctx: &egui::Context, p: &Palette, world: &mut World, st: &mut State, controls: AppearanceControls) -> (Vec<Action>, Vec<i32>) {
+    show_in(None, ctx, p, world, st, controls)
+}
+
+/// `show`, drawn into `host` instead of its own floater when given
+/// (Highland: the Proportions floater's left side).
+pub fn show_in(
+    host: Option<&mut egui::Ui>,
+    ctx: &egui::Context,
+    p: &Palette,
+    world: &mut World,
+    st: &mut State,
+    controls: AppearanceControls,
+) -> (Vec<Action>, Vec<i32>) {
+    let embedded = host.is_some();
     let closed_by_save = std::mem::take(&mut st.closed_by_save);
     if !st.open {
         if closed_by_save {
@@ -259,7 +273,7 @@ pub fn show(ctx: &egui::Context, p: &Palette, world: &mut World, st: &mut State,
     )
     .help(aurora_i18n::tr!("shape-help"));
     floater.min_size = Vec2::new(350.0, 430.0);
-    floater.show(ctx, p, &mut open, |ui| {
+    let mut body = |ui: &mut egui::Ui| {
         if let Some(draft) = &mut st.draft {
             let busy = draft.pending.is_some();
             let modify = draft.can_modify(world);
@@ -579,7 +593,13 @@ pub fn show(ctx: &egui::Context, p: &Palette, world: &mut World, st: &mut State,
                 actions.push(Action::Retry);
             }
         }
-    });
+    };
+    match host {
+        Some(ui) => body(ui),
+        None => {
+            floater.show(ctx, p, &mut open, body);
+        }
+    }
     if reset && let Some(draft) = &mut st.draft {
         draft.edited = draft.original.clone();
     }
@@ -597,7 +617,7 @@ pub fn show(ctx: &egui::Context, p: &Palette, world: &mut World, st: &mut State,
     if changed || reset {
         st.changed(world);
     }
-    if !open || (!had_confirmation && !had_copy && ctx.input(|i| i.key_pressed(egui::Key::Escape))) || close {
+    if !open || (!embedded && !had_confirmation && !had_copy && ctx.input(|i| i.key_pressed(egui::Key::Escape))) || close {
         if st.draft.as_ref().is_some_and(|d| d.pending.is_some()) {
             st.open = true;
         } else if st.draft.as_ref().is_some_and(|d| d.dirty()) {
