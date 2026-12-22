@@ -484,7 +484,7 @@ pub(super) fn search_row(
         }
         let lit = st.filters_open || st.filters.active_in(st.tab);
         if tool_button(ui, p, "adjustments-horizontal-filled", filters_tip(st), lit).clicked() {
-            st.filters_open = !st.filters_open;
+            super::super::controls::flip_filters(ui.ctx(), st);
         }
         details_button(ui, p, prefs, layout);
         rights::button(ui, p, &mut prefs.rights, BAR);
@@ -589,7 +589,7 @@ pub(super) fn explorer_row(
             .on_hover_text(filters_tip(st))
             .clicked()
             {
-                st.filters_open = !st.filters_open;
+                super::super::controls::flip_filters(ui.ctx(), st);
             }
             details_button(ui, p, prefs, layout);
             rights::button(ui, p, &mut prefs.rights, BAR);
@@ -617,7 +617,7 @@ pub(super) fn explorer_row(
             .on_hover_text(filters_tip(st))
             .clicked()
             {
-                st.filters_open = !st.filters_open;
+                super::super::controls::flip_filters(ui.ctx(), st);
             }
             details_button(ui, p, prefs, layout);
             rights::button(ui, p, &mut prefs.rights, BAR);
