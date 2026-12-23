@@ -14,16 +14,35 @@ const CYAN: Color32 = Color32::from_rgb(0x2f, 0xe6, 0xff);
 /// How far off a length may be before it is marked.
 const OFF: f32 = 3.0;
 
-#[derive(Default)]
 pub(super) struct ProportionsUi {
     pub open: bool,
     stage: crate::ui::object_stage::StageUi,
     body: Option<(std::time::Instant, bool)>,
     /// Female (false) or male (true); None: as the shape is.
     sex: Option<bool>,
-    /// Slim, Sporty, Normal, Chubby, Overweight.
+    /// Slim, Sporty, Normal, Chubby.
     build: usize,
+    /// Our widths and depths (`GIRTHS`, then `ARMS`), measured on the
+    /// model, and what they were measured for: the model, the sex, the
+    /// height in mm.
+    girths: Option<((usize, bool, i32), [Option<(f32, f32)>; GIRTH_ROWS])>,
 }
+
+impl Default for ProportionsUi {
+    fn default() -> Self {
+        ProportionsUi {
+            open: false,
+            stage: Default::default(),
+            body: None,
+            sex: None,
+            build: NORMAL,
+            girths: None,
+        }
+    }
+}
+
+const NORMAL: usize = 2;
+const GIRTH_ROWS: usize = 11;
 
 /// Fractions of the height, female then male.
 struct Guide {
@@ -240,9 +259,116 @@ fn widened(build: usize, level: Level) -> f32 {
             _ => 1.0,
         },
         3 => 1.12,
-        4 => 1.25,
         _ => 1.0,
     }
+}
+
+/// The height of a girth on a body of our height.
+fn girth_z(body: &Body, guide: &Guide, level: Level) -> f32 {
+    let h = body.height();
+    let chin = body.top - guide.head * h;
+    let shoulders = body.floor + (guide.leg + guide.torso) * h;
+    match level {
+        Level::Neck => (chin + shoulders) * 0.5,
+        Level::Shoulders => shoulders,
+        Level::Waist => body.floor + 0.62 * h,
+        Level::At(f) | Level::Leg(f) => body.floor + f * h,
+    }
+}
+
+/// How far the corners reach either way of `center` without a gap wider
+/// than `gap`, kept within `low..high`; None when none is near it.
+fn reach(values: &mut [f32], center: f32, gap: f32, low: f32, high: f32) -> Option<f32> {
+    values.sort_by(f32::total_cmp);
+    let inside = |v: f32| v >= low && v <= high;
+    values.iter().any(|&v| inside(v) && (v - center).abs() <= gap).then_some(())?;
+    let mut top = center;
+    for &v in values.iter().filter(|&&v| v >= center && inside(v)) {
+        if v - top > gap {
+            break;
+        }
+        top = v;
+    }
+    let mut bottom = center;
+    for &v in values.iter().rev().filter(|&&v| v <= center && inside(v)) {
+        if bottom - v > gap {
+            break;
+        }
+        bottom = v;
+    }
+    Some(top - bottom)
+}
+
+/// Our widths and depths at the guide's girths, measured on the model's
+/// corners at rest: a thin slice at each height (across the middle of an arm
+/// for the arms), the stretch around the body's (or the limb's) middle
+/// without a gap, so the arms hanging beside the body are not counted.
+/// The shoulders' width is the skeleton's (the arms go on from it).
+fn measure_girths(points: &[Vec3], body: &Body, guide: &Guide) -> [Option<(f32, f32)>; GIRTH_ROWS] {
+    let h = body.height();
+    let band = 0.012 * h;
+    let gap = 0.02 * h;
+    let pelvis = body.joints[PELVIS].unwrap_or(Vec3::ZERO);
+    let mut out = [None; GIRTH_ROWS];
+    let mean = |a: Option<(f32, f32)>, b: Option<(f32, f32)>| match (a, b) {
+        (Some(a), Some(b)) => Some(((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)),
+        (a, b) => a.or(b),
+    };
+    for (row, girth) in GIRTHS.iter().enumerate() {
+        let z = girth_z(body, guide, girth.level);
+        let slice: Vec<Vec3> = points.iter().filter(|p| (p.z - z).abs() < band).copied().collect();
+        let across = |middle: Vec3, low: f32, high: f32, strip: f32| {
+            let mut ys: Vec<f32> = slice.iter().filter(|p| (p.x - middle.x).abs() < 0.25 * h).map(|p| p.y).collect();
+            let mut xs: Vec<f32> = slice.iter().filter(|p| (p.y - middle.y).abs() < strip).map(|p| p.x).collect();
+            let width = reach(&mut ys, middle.y, gap, low, high)?;
+            let depth = reach(&mut xs, middle.x, gap, f32::MIN, f32::MAX)?;
+            Some((width, depth))
+        };
+        out[row] = if let Level::Leg(_) = girth.level {
+            // each leg on its own side of the middle
+            let leg = |side: usize| {
+                let middle = body.leg(side, z)?;
+                let (low, high) = if middle.y >= pelvis.y { (pelvis.y, f32::MAX) } else { (f32::MIN, pelvis.y) };
+                across(middle, low, high, 0.03 * h)
+            };
+            mean(leg(LEFT), leg(RIGHT))
+        } else {
+            let middle = body.spine(z);
+            let measured = across(middle, f32::MIN, f32::MAX, 0.04 * h);
+            if girth.level == Level::Shoulders {
+                let depth = measured.map(|m| m.1);
+                body.lengths()[1].zip(depth)
+            } else {
+                measured
+            }
+        };
+    }
+    // the arms: across the middle of the upper arm and of the forearm
+    for (i, (from, to)) in [(SHOULDER, ELBOW), (ELBOW, WRIST)].into_iter().enumerate() {
+        let side = |side: usize| {
+            let (a, b) = (body.side(side, from)?, body.side(side, to)?);
+            let dir = (b - a).normalize_or_zero();
+            if dir == Vec3::ZERO {
+                return None;
+            }
+            let middle = (a + b) * 0.5;
+            let up = dir.cross(Vec3::X).normalize_or(Vec3::Z);
+            let out_of = up.cross(dir).normalize_or(Vec3::X);
+            let mut ws = Vec::new();
+            let mut ds = Vec::new();
+            for p in points {
+                let d = *p - middle;
+                let along = d.dot(dir);
+                if along.abs() < band && (d - dir * along).length() < 0.08 * h {
+                    ws.push(d.dot(up));
+                    ds.push(d.dot(out_of));
+                }
+            }
+            Some((reach(&mut ws, 0.0, gap, f32::MIN, f32::MAX)?, reach(&mut ds, 0.0, gap, f32::MIN, f32::MAX)?))
+        };
+        out[GIRTHS.len() + i] = mean(side(LEFT), side(RIGHT));
+    }
+    out
 }
 
 fn param(id: i32) -> Option<&'static catalog::Param> {
@@ -321,6 +447,13 @@ impl App {
             guide.foot,
         ];
         let lengths = measured.as_ref().map(|b| b.lengths()).unwrap_or([None; 8]);
+        if let (Some(m), Some(body)) = (&model, &measured) {
+            let key = (Arc::as_ptr(m) as usize, male, (body.height() * 1000.0).round() as i32);
+            if ui_state.girths.as_ref().is_none_or(|g| g.0 != key) {
+                let points = m.highland_points(m.still());
+                ui_state.girths = Some((key, measure_girths(&points, body, guide)));
+            }
+        }
         let offs: Vec<Option<f32>> = lengths
             .iter()
             .zip(guides)
@@ -341,15 +474,15 @@ impl App {
             WINDOW,
             aurora_i18n::tr!("highland-proportions-title"),
             egui::pos2(120.0, 80.0),
-            Vec2::new(1280.0, 720.0),
+            Vec2::new(1360.0, 740.0),
         )
         .help(aurora_i18n::tr!("highland-proportions-help"));
-        floater.min_size = Vec2::new(1000.0, 520.0);
+        floater.min_size = Vec2::new(1060.0, 520.0);
         floater.show(ctx, p, &mut open, |ui| {
             let full = ui.available_rect_before_wrap();
             ui.allocate_rect(full, egui::Sense::hover());
             let left = Rect::from_min_size(full.min, Vec2::new(400.0, full.height()));
-            let right = Rect::from_min_max(egui::pos2(full.right() - 250.0, full.top()), full.max);
+            let right = Rect::from_min_max(egui::pos2(full.right() - 310.0, full.top()), full.max);
             let middle = Rect::from_min_max(egui::pos2(left.right() + 8.0, full.top()), egui::pos2(right.left() - 8.0, full.bottom()));
 
             // Edit Shape itself, drawn here: the views follow its sliders
@@ -451,10 +584,10 @@ impl App {
                     (aurora_i18n::tr!("highland-proportions-sporty"), true),
                     (aurora_i18n::tr!("highland-proportions-normal"), true),
                     (aurora_i18n::tr!("highland-proportions-chubby"), true),
-                    (aurora_i18n::tr!("highland-proportions-overweight"), true),
                 ],
             );
             ui.add_space(10.0);
+            ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-lengths")).size(11.0).strong().color(p.muted));
             let names = [
                 aurora_i18n::tr!("highland-proportions-head"),
                 aurora_i18n::tr!("highland-proportions-shoulders"),
@@ -497,7 +630,7 @@ impl App {
                     }
                 });
             // the widths and depths the overlay draws, as the build makes them
-            ui.add_space(10.0);
+            ui.add_space(12.0);
             ui.label(RichText::new(aurora_i18n::tr!("highland-proportions-widths")).size(11.0).strong().color(p.muted));
             let girth_names = [
                 aurora_i18n::tr!("highland-proportions-neck"),
@@ -523,25 +656,36 @@ impl App {
                 let (female, male_size) = ARMS[i];
                 rows.push((name, if male { male_size } else { female }, widened(ui_state.build, Level::At(0.0))));
             }
+            let yours = ui_state.girths.as_ref().map(|g| g.1).unwrap_or([None; GIRTH_ROWS]);
             egui::Grid::new("highland_proportions_widths")
-                .num_columns(3)
-                .spacing(Vec2::new(10.0, 4.0))
+                .num_columns(4)
+                .spacing(Vec2::new(10.0, 5.0))
                 .show(ui, |ui| {
                     for text in [
                         "",
-                        aurora_i18n::tr!("highland-proportions-width"),
-                        aurora_i18n::tr!("highland-proportions-depth"),
+                        aurora_i18n::tr!("highland-proportions-guide"),
+                        aurora_i18n::tr!("highland-proportions-yours"),
+                        aurora_i18n::tr!("highland-proportions-off"),
                     ] {
                         ui.label(RichText::new(text).size(10.5).strong().color(p.muted));
                     }
                     ui.end_row();
                     let h = measured.as_ref().map(|b| b.height());
-                    for (name, (width, depth), factor) in rows {
+                    let pair = |w: f32, d: f32| format!("{:.0} × {:.0}", w * 100.0, d * 100.0);
+                    for (row, (name, (width, depth), factor)) in rows.into_iter().enumerate() {
                         ui.label(RichText::new(name).size(11.5).color(p.ink));
-                        for percent in [width, depth] {
-                            let text = h.map_or("–".to_owned(), |h| format!("{:.0}", percent / 100.0 * factor * h * 100.0));
-                            ui.label(RichText::new(text).size(11.5).color(CYAN));
-                        }
+                        let guide = h.map(|h| (width / 100.0 * factor * h, depth / 100.0 * factor * h));
+                        ui.label(RichText::new(guide.map_or("–".to_owned(), |g| pair(g.0, g.1))).size(11.5).color(CYAN));
+                        ui.label(RichText::new(yours[row].map_or("–".to_owned(), |y| pair(y.0, y.1))).size(11.5).color(p.ink));
+                        let (text, color) = match guide.zip(yours[row]) {
+                            Some((g, y)) => {
+                                let (ow, od) = ((y.0 / g.0 - 1.0) * 100.0, (y.1 / g.1 - 1.0) * 100.0);
+                                let color = if ow.abs() > OFF || od.abs() > OFF { CYAN } else { p.success };
+                                (format!("{ow:+.0} / {od:+.0}%"), color)
+                            }
+                            None => ("–".to_owned(), p.muted),
+                        };
+                        ui.label(RichText::new(text).size(11.5).strong().color(color));
                         ui.end_row();
                     }
                 });

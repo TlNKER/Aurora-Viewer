@@ -1145,6 +1145,28 @@ impl StageModel {
         &self.rest
     }
 
+    /// Highland: every corner of the shown model, posed by `bones` (each
+    /// cluster with its bone, as `pick` takes them), for the Proportions
+    /// floater's measuring.
+    pub fn highland_points(&self, bones: &[Mat4]) -> Vec<Vec3> {
+        let mut points = Vec::new();
+        for cluster in &self.clusters {
+            let (Some(bone), Some(bind)) = (bones.get(cluster.bone), self.bind.get(cluster.bone)) else {
+                continue;
+            };
+            let m = *bone * *bind;
+            let Some(part) = self.model.parts.get(cluster.part) else { continue };
+            for tri in &cluster.triangles {
+                for &i in tri {
+                    if let Some(v) = part.vertices.get(i as usize) {
+                        points.push(m.transform_point3(Vec3::from_array(v.position)));
+                    }
+                }
+            }
+        }
+        points
+    }
+
     /// The box of a unit, as its bones are.
     fn unit_bounds(&self, unit: usize, bones: &[Mat4]) -> Bounds {
         let mut out = Bounds::default();
