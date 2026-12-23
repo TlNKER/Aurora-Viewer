@@ -184,6 +184,7 @@ pub mod pipeline_cache;
 #[cfg(test)]
 mod portal_tests;
 pub mod present;
+pub mod present_gate;
 pub mod preview;
 mod preview_blend;
 mod preview_mesh;

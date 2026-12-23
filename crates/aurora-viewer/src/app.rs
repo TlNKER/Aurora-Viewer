@@ -1413,6 +1413,9 @@ pub struct App {
     /// The main window not shown by the compositor, on Wayland, where
     /// winit tells nothing of it (window_hidden.rs).
     window_hidden: crate::window_hidden::WindowHidden,
+    /// The window's present gate, given to its renderer on a Wayland
+    /// compositor without `wp_fifo_manager_v1` (present_gate.rs).
+    present_gate: crate::present_gate::WindowGate,
     /// The session's lock, followed once the window's signal is on and the
     /// mute when minimised first is (session_lock.rs): only the mute reads
     /// it, and waits a lock out.
@@ -2921,6 +2924,7 @@ impl App {
             crash_timeline: Default::default(),
             occluded: false,
             window_hidden: Default::default(),
+            present_gate: Default::default(),
             #[cfg(target_os = "linux")]
             session_lock: None,
             gpu_stall: Default::default(),
@@ -13201,6 +13205,7 @@ impl App {
             crate::demo::rigged_prop::tick(&mut self.world, &mut self.scene, self.frame_count);
             crate::demo::wear::tick(&mut self.world, &mut self.scene, self.frame_count);
             crate::demo::coplanar_layers::tick(&mut self.world, &mut self.scene, self.frame_count);
+            crate::demo::mesh_body::tick(&mut self.world, &mut self.scene, self.frame_count);
             crate::demo::alpha_sort::tick(&mut self.world, &mut self.scene, self.frame_count);
             crate::demo::mirror::tick(&mut self.world, self.frame_count);
             crate::demo::deck::tick(&mut self.world, self.frame_count);
@@ -16836,6 +16841,7 @@ impl App {
                 .render_with_texture_update(fp, lists, Some(egui_frame), &mut reduce_textures)
         };
         self.window_hidden.presented(stats.presented);
+        self.window_hidden.unshown(stats.unshown);
         self.photo_gpu_time(&stats);
         self.capture_360_drawn(&mut gfx.renderer);
         self.photo_drawn(&mut gfx.renderer);
@@ -25960,6 +25966,7 @@ impl ApplicationHandler for App {
             }
         };
         let mut renderer = renderer;
+        self.present_gate.open(event_loop, &window, &mut renderer);
         renderer.apply_settings(self.photo_render_settings());
         self.note_gpus(&renderer);
         self.login_form.driver_notice = self.driver_notice(&renderer.info);
@@ -29465,7 +29472,8 @@ impl ApplicationHandler for App {
         // or from the start of `App::shutdown`, and from this wait in any
         // case (an `AURORA_CAPTURE` exit skips `shutdown`). The decodes
         // running take milliseconds.
-        let jobs_done = self.scene.jobs.finish_for_exit(Duration::from_secs(5));
+        let jobs = &self.scene.jobs;
+        let jobs_done = jobs.finish_with_mesh_saves(Duration::from_secs(5), || self.scene.meshes.submit_exit_saves(jobs));
         // before the renderer: LiveMesh's listener thread shares its staging
         // memory. It usually ends within 150 ms; a large snapshot being
         // prepared, or a reply Blender does not read, can take longer.
@@ -29502,6 +29510,7 @@ impl ApplicationHandler for App {
         // (their surfaces went with the renderer)
         self.outside.exit();
         self.window_hidden.exit();
+        self.present_gate.close();
         // The voice threads end before the process does, the current
         // session's and those of the sessions left moments ago: still
         // running at the exit, an HTTPS logout found the TLS library's
