@@ -1493,7 +1493,8 @@ impl KeyBindings {
             // Highland: Alt+S turns ray tracing on or off
             (Action::HighlandShadows, [kalt(K::KeyS, false, false), None]),
             (Action::HighlandSecondCamera, [kmod(K::KeyR, true, false), None]),
-            (Action::HighlandEyeView, [k(K::KeyL), None]),
+            // Highland: Ctrl+L (the address bar gives it up)
+            (Action::HighlandEyeView, [kmod(K::KeyL, true, false), None]),
             (Action::HighlandEyeUp, [kmod(K::Digit7, true, false), None]),
             (Action::HighlandEyeDown, [kmod(K::Digit6, true, false), None]),
             (Action::Quit, [kmod(K::KeyQ, true, false), None]),
@@ -1502,7 +1503,7 @@ impl KeyBindings {
             (Action::Gestures, [kmod(K::KeyG, true, false), None]),
             (Action::Minimap, [kmod(K::KeyM, true, true), None]),
             (Action::WorldMap, [kmod(K::KeyM, true, false), None]),
-            (Action::AddressBar, [kmod(K::KeyL, true, false), None]),
+            (Action::AddressBar, [None, None]),
             // World.TeleportHome, shortcut="control|shift|H" (menu_viewer.xml)
             (Action::TeleportHome, [kmod(K::KeyH, true, true), None]),
             (
@@ -2142,6 +2143,10 @@ impl KeyBindings {
                 Action::Phototools => kalt(KeyCode::KeyP, false, false),
                 Action::AlwaysRun => kmod(KeyCode::KeyR, true, false),
                 Action::EnvSunrise => kmod(KeyCode::KeyU, true, true),
+                // eye view moved from L to Ctrl+L, which the address bar
+                // gives up for it
+                Action::HighlandEyeView => k(KeyCode::KeyL),
+                Action::AddressBar => kmod(KeyCode::KeyL, true, false),
                 _ => continue,
             };
             for slot in b.iter_mut() {
@@ -2156,9 +2161,9 @@ impl KeyBindings {
         {
             b[0] = kmod(KeyCode::Enter, true, false);
         }
-        // Highland: L for eye view, unless something else took it
-        let l = k(KeyCode::KeyL);
-        let l_taken = self.map.iter().any(|(a, b)| *a != Action::HighlandEyeView && b.contains(&l));
+        // Highland: Ctrl+L for eye view, unless something else took it
+        let l = kmod(KeyCode::KeyL, true, false);
+        let l_taken = l.as_ref().is_some_and(|l| !self.rivals(Action::HighlandEyeView, l).is_empty());
         if !l_taken
             && let Some((_, b)) = self.map.iter_mut().find(|(a, _)| *a == Action::HighlandEyeView)
             && b.iter().all(Option::is_none)
@@ -2872,7 +2877,8 @@ mod tests {
             ctrl: true,
             ..Default::default()
         };
-        assert_eq!(kb.triggered(&Input::key(KeyCode::KeyL), control), Some(Action::AddressBar));
+        // Highland: Ctrl+L is eye view's
+        assert_eq!(kb.triggered(&Input::key(KeyCode::KeyL), control), Some(Action::HighlandEyeView));
         assert!(!text_field_keeps(KeyCode::KeyL, control));
     }
 

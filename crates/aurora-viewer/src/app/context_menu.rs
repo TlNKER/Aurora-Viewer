@@ -334,7 +334,7 @@ impl App {
     /// wear), when its menu would enable Edit (`context_facts`: selectable,
     /// within @fartouch). False for an avatar, someone else's attachment or
     /// an object Edit is greyed for: the menu opens.
-    fn ctrl_right_click_edit(&mut self, idx: usize) -> bool {
+    pub(super) fn ctrl_right_click_edit(&mut self, idx: usize) -> bool {
         let w = &self.world;
         let Some(o) = w.objects.get(idx) else { return false };
         if o.is_avatar() {

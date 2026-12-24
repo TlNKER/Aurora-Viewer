@@ -6755,6 +6755,12 @@ impl App {
         if pressed && input == Input::key(winit::keyboard::KeyCode::Escape) && self.director_escape() {
             return;
         }
+        // Highland: Escape leaves eye view (faux mouselook), whatever
+        // Escape is bound to
+        if pressed && input == Input::key(winit::keyboard::KeyCode::Escape) && self.camera.highland_eye_view.is_some() {
+            self.highland_toggle_eye_view();
+            return;
+        }
         if (self.avatar_studio.active || self.studio_transition.busy())
             && !self.viewfinder_on()
             && pressed
@@ -7246,6 +7252,14 @@ impl App {
             });
             if let Some(object) = worn {
                 self.open_object_profile(object);
+                return;
+            }
+            // Highland: on an object, outside the build tools, Ctrl+click
+            // edits it (as Ctrl+right click set to "Edit the object" does);
+            // with the build tools open the Construction setting decides
+            if let Some(i) = idx
+                && self.ctrl_right_click_edit(i)
+            {
                 return;
             }
         }

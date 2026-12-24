@@ -509,7 +509,8 @@ pub fn show(
         nui.center.unrolled_height = area.response.rect.height();
     }
     // the rolled-out cards wait while the pointer is on them: say so beside
-    if hovered && !nui.open && !nui.center.peek.is_empty() {
+    // Highland: no "paused while the cursor is on it" note
+    if HIGHLAND_PAUSED_HINT && hovered && !nui.open && !nui.center.peek.is_empty() {
         egui::Area::new(egui::Id::unique("notification_center_paused"))
             .fade_in(false)
             .order(egui::Order::Foreground)
@@ -1222,3 +1223,6 @@ pub mod presence;
 
 #[cfg(test)]
 pub(super) mod tests;
+
+/// Highland: whether the rolled-out cards say they wait under the cursor.
+const HIGHLAND_PAUSED_HINT: bool = false;
