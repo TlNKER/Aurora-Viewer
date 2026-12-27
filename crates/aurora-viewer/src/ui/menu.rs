@@ -919,7 +919,11 @@ fn row_presented(
             End::Check(value) | End::CheckKeys(value, _) => Some(value),
             _ => None,
         };
-        return super::toolbar::commands::row(ui, icon, label, enabled, end == End::Caret, checked);
+        let keys = match end {
+            End::Keys(keys) | End::CheckKeys(_, keys) => keys,
+            _ => "",
+        };
+        return super::toolbar::commands::row(ui, icon, label, enabled, end == End::Caret, checked, keys);
     }
     if !filter_row(ui, p, label) {
         return hidden(ui);
@@ -1101,7 +1105,9 @@ pub(crate) fn editable_row(
 }
 
 /// A catalogue menu row: always its icon and its label, so it needs no
-/// tooltip repeating the label.
+/// tooltip repeating the label, and the keys of its shortcut (an empty
+/// `keys` shows none).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn command_row(
     ui: &mut Ui,
     p: &Palette,
@@ -1110,6 +1116,7 @@ pub(crate) fn command_row(
     enabled: bool,
     checked: Option<bool>,
     editable: bool,
+    keys: &str,
 ) -> egui::Response {
     let sense = if editable {
         Sense::click_and_drag()
@@ -1118,7 +1125,12 @@ pub(crate) fn command_row(
     } else {
         Sense::hover()
     };
-    let end = checked.map_or(End::None, End::Check);
+    let end = match checked {
+        Some(on) if keys.is_empty() => End::Check(on),
+        Some(on) => End::CheckKeys(on, keys),
+        None if keys.is_empty() => End::None,
+        None => End::Keys(keys),
+    };
     row_presented(ui, p, Lead::Icon(icon), label, label, enabled, end, false, sense)
 }
 
@@ -1508,9 +1520,7 @@ pub fn check_closes_on(ui: &mut Ui, p: &Palette, icon: &str, label: &str, checke
     let response = row(ui, p, icon, label, true, End::Check(checked), false);
     if checked {
         // a menu that closes on any click stays open for this row
-        let key = keep_open_id(ui.layer_id());
-        let frame = ui.ctx().cumulative_frame_nr_for(egui::ViewportId::ROOT);
-        ui.ctx().data_mut(|d| d.insert_temp(key, (frame, response.rect)));
+        keep_open_on(ui, response.rect);
     }
     let clicked = response.clicked();
     if clicked && !checked && !super::toolbar::commands::scanning() {
@@ -1589,7 +1599,7 @@ pub(crate) fn command_submenu(
 /// `command_submenu`, one copy for every body (`widgets::dyn_body`).
 fn command_submenu_dyn(ui: &mut Ui, p: &Palette, icon: &str, label: &str, enabled: bool, body: &mut dyn FnMut(&mut Ui)) -> egui::Response {
     if super::toolbar::commands::scanning() {
-        let response = super::toolbar::commands::row(ui, icon, label, enabled, true, None);
+        let response = super::toolbar::commands::row(ui, icon, label, enabled, true, None, "");
         super::toolbar::commands::descend(ui, enabled, &mut *body);
         return response;
     }
@@ -1767,11 +1777,7 @@ pub fn voice_volume(ui: &mut Ui, p: &Palette, v: VoiceVolume) -> Option<VoiceEdi
         ui.available_width().max(natural)
     };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, VOICE_ROW_H), Sense::hover());
-    let (key, frame) = (
-        keep_open_id(ui.layer_id()),
-        ui.ctx().cumulative_frame_nr_for(egui::ViewportId::ROOT),
-    );
-    ui.ctx().data_mut(|d| d.insert_temp(key, (frame, rect)));
+    keep_open_on(ui, rect);
     if !ui.is_rect_visible(rect) {
         return None;
     }
@@ -1837,21 +1843,38 @@ pub fn voice_volume(ui: &mut Ui, p: &Palette, v: VoiceVolume) -> Option<VoiceEdi
     edit
 }
 
-/// egui temp data: where the voice row of the menu in `layer` was drawn,
-/// and in which frame.
+/// A menu that closes on any click stays open for a click on `rect`, drawn
+/// this frame: a value typed in the menu (the radar's radius, #5792).
+/// Several rows of a menu can ask it (the radius and the age alert's
+/// threshold): each is kept, the first frame's list is replaced.
+pub fn keep_open_on(ui: &Ui, rect: egui::Rect) {
+    let key = keep_open_id(ui.layer_id());
+    let frame = ui.ctx().cumulative_frame_nr_for(egui::ViewportId::ROOT);
+    ui.ctx().data_mut(|d| {
+        let kept = d.get_temp_mut_or_default::<(u64, Vec<egui::Rect>)>(key);
+        if kept.0 != frame {
+            *kept = (frame, Vec::new());
+        }
+        kept.1.push(rect);
+    });
+}
+
+/// egui temp data: where the rows of the menu in `layer` that keep it open
+/// (`keep_open_on`) were drawn, and in which frame.
 fn keep_open_id(layer: LayerId) -> Id {
     Id::unique("aurora_menu_keep_open").with(layer.id)
 }
 
-/// A click this frame lands on the voice row the menu `popup` drew last
-/// frame: a menu that closes on any click stays open for it.
+/// A click this frame lands on a row the menu `popup` drew last frame with
+/// `keep_open_on` (a voice row, a typed value): a menu that closes on any
+/// click stays open for it.
 pub(crate) fn clicks_kept_row(ctx: &egui::Context, popup: Id) -> bool {
     let layer = LayerId::new(egui::Order::Foreground, popup);
-    let Some((frame, rect)) = ctx.data(|d| d.get_temp::<(u64, egui::Rect)>(keep_open_id(layer))) else {
+    let Some((frame, rects)) = ctx.data(|d| d.get_temp::<(u64, Vec<egui::Rect>)>(keep_open_id(layer))) else {
         return false;
     };
     frame + 1 >= ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT)
-        && ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|pos| rect.contains(pos)))
+        && ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|pos| rects.iter().any(|r| r.contains(pos))))
 }
 
 /// Thin line between groups of entries.
@@ -2166,11 +2189,8 @@ pub fn searchable(ui: &mut Ui, p: &Palette, body: impl FnOnce(&mut Ui)) {
         0
     };
     state.frame = frame;
-    let (key, rect) = (keep_open_id(ui.layer_id()), field.response.rect);
-    ui.ctx().data_mut(|d| {
-        d.insert_temp(key, (frame, rect));
-        d.insert_temp(id, state.clone());
-    });
+    keep_open_on(ui, field.response.rect);
+    ui.ctx().data_mut(|d| d.insert_temp(id, state.clone()));
     ui.add_space(4.0);
     let words = query_words(&state.query);
     if words.is_empty() {

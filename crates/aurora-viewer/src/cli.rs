@@ -252,14 +252,20 @@ fn parse_fps_limit(value: &str) -> Option<u32> {
 /// The window title, ending with the build profile ("(Dev)", "(Release)",
 /// "(Debug)"): test windows of different builds can be told apart.
 pub fn window_title() -> String {
+    window_title_parts().render(None)
+}
+
+/// The parts of the window title, for the account's name to be added.
+pub(crate) fn window_title_parts() -> TitleParts<'static> {
     // Highland: the name and the Aurora version it was built from ("Highland
     // 0.9.13"), no build profile. aurora-build.ps1 reads that version from
     // git at every build (the newest Aurora tag in the saved code)
     if HIGHLAND_PLAIN_TITLE {
-        let name = if highland_chat() { "Highland Chat" } else { "Highland" };
-        return match option_env!("HIGHLAND_AURORA_VERSION").filter(|v| !v.is_empty()) {
-            Some(version) => format!("{name} {version}"),
-            None => name.to_owned(),
+        return TitleParts {
+            version: option_env!("HIGHLAND_AURORA_VERSION").unwrap_or(""),
+            custom: None,
+            profile: None,
+            highland: Some(if highland_chat() { "Highland Chat" } else { "Highland" }),
         };
     }
     title_with(get().title.as_deref(), env!("AURORA_BUILD_PROFILE"), aurora_version::version())
@@ -284,6 +290,42 @@ pub fn highland_chat() -> bool {
 /// Highland: the program name that starts Highland Chat without `--chat`
 /// (a copy of the program, `highland-chat.exe`).
 const HIGHLAND_CHAT_PROGRAM: &str = "highland-chat";
+
+pub(crate) struct TitleParts<'a> {
+    version: &'a str,
+    custom: Option<&'a str>,
+    profile: Option<&'static str>,
+    /// Highland: the name the title starts with, before the version.
+    highland: Option<&'static str>,
+}
+impl TitleParts<'_> {
+    pub(crate) fn render(&self, account: Option<&str>) -> String {
+        // In an authenticated title the profile describes the version, and
+        // the account is the last part of the base title.
+        let profiled_version;
+        let version = if let (Some(_), Some(profile)) = (account, self.profile) {
+            profiled_version = format!("{} ({profile})", self.version);
+            profiled_version.as_str()
+        } else {
+            self.version
+        };
+        let mut base = match (self.highland, self.custom) {
+            (Some(name), _) if version.is_empty() => name.to_owned(),
+            (Some(name), _) => format!("{name} {version}"),
+            (None, Some(t)) => aurora_i18n::tr!("cli-aurora-viewer-2", version = version, t = t),
+            (None, None) => aurora_i18n::tr!("cli-aurora-viewer", version = version),
+        };
+        match (account, self.profile) {
+            (Some(account), _) => {
+                base.push_str(aurora_i18n::tr!("window-title-account-separator"));
+                base.push_str(account);
+                base
+            }
+            (None, Some(profile)) => format!("{base} ({profile})"),
+            (None, None) => base,
+        }
+    }
+}
 
 /// The viewer's identity on the Linux desktop: Wayland app_id, X11
 /// WM_CLASS, and the name of `packaging/linux/aurora-viewer.desktop`, whose
@@ -310,14 +352,12 @@ pub fn with_desktop_id(attrs: winit::window::WindowAttributes) -> winit::window:
     attrs
 }
 
-fn title_with(title: Option<&str>, profile_dir: &str, version: &str) -> String {
-    let base = match title {
-        Some(t) => aurora_i18n::tr!("cli-aurora-viewer-2", version = version.to_string(), t = t.to_string()),
-        None => aurora_i18n::tr!("cli-aurora-viewer", version = version.to_string()),
-    };
-    match profile_label(profile_dir) {
-        Some(p) => format!("{base} ({p})"),
-        None => base,
+pub(crate) fn title_with<'a>(custom: Option<&'a str>, profile_dir: &str, version: &'a str) -> TitleParts<'a> {
+    TitleParts {
+        version,
+        custom,
+        profile: profile_label(profile_dir),
+        highland: None,
     }
 }
 
@@ -391,6 +431,7 @@ mod tests {
 
     #[test]
     fn title_ends_with_the_build_profile() {
+        let title_with = |title: Option<&str>, profile: &str, version: &str| super::title_with(title, profile, version).render(None);
         // the catalogue's own words: a language may join the name, the
         // version and the title another way than " - " (Japanese does), and
         // translate "Debug"

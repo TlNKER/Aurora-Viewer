@@ -147,6 +147,7 @@ impl BuildTool {
                 for late in &mut self.late {
                     late.point += shift;
                 }
+                self.land.shift(shift.truncate());
             }
             FrameMove::Gone => {
                 self.new_asked.clear();
@@ -156,6 +157,7 @@ impl BuildTool {
                 self.copies_asked.clear();
                 self.copies_known.clear();
                 self.held_until = None;
+                self.land.forget_selection();
                 self.anchor_abandoned = false;
             }
         }
