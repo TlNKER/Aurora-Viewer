@@ -461,6 +461,8 @@ pub fn page(cx: &mut Cx, tab: usize) {
                     ],
                 );
             });
+            // Highland: the regular mini-map or the tactical radar (Vulpex's)
+            highland_minimap(cx);
             cx.group(tr!("common-interface"), |cx| {
                 cx.wide().choice(
                     tr!("ui-options-aurora-notifications"),
@@ -787,4 +789,139 @@ mod tests {
         assert_eq!(aurora_color(&p, 1.0), p.rose);
         assert_eq!(aurora_color(&p, 0.5), p.indigo_light);
     }
+}
+
+/// A setting of 0..1 shown and moved in whole percent.
+fn highland_percent(
+    cx: &mut Cx,
+    label: &str,
+    hint: &str,
+    f: &F<f32>,
+    range: std::ops::RangeInclusive<f32>,
+) {
+    let get = f.get_mut;
+    let (lo, hi) = (*range.start() * 100.0, *range.end() * 100.0);
+    cx.row(label, hint, f, |ui, s| {
+        let value = get(s);
+        let mut percent = (*value * 100.0).round();
+        let changed = super::super::slider_whole(ui, &mut percent, lo..=hi, "%");
+        if changed {
+            *value = (percent / 100.0).clamp(lo / 100.0, hi / 100.0);
+        }
+        changed
+    });
+}
+
+/// Highland: the Mini-map group: which look Ctrl+Shift+M shows, and the
+/// tactical radar's settings (`ui/minimap/highland_tactical.rs`).
+fn highland_minimap(cx: &mut Cx) {
+    use crate::ui::minimap::highland_tactical as t;
+    use aurora_i18n::tr;
+    cx.group(tr!("highland-minimap"), |cx| {
+        cx.wide().choice(
+            tr!("highland-minimap-look"),
+            tr!("highland-minimap-look-help"),
+            &field!(maps.highland_tactical.enabled),
+            &[
+                (false, tr!("highland-minimap-regular"), false),
+                (true, tr!("highland-minimap-tactical"), true),
+            ],
+        );
+        let off = !cx.s.maps.highland_tactical.enabled;
+        cx.subs(off, |cx| {
+            cx.slider_whole(
+                tr!("tactical-map-level"),
+                tr!("tactical-map-level-help"),
+                &field!(maps.highland_tactical.level_band),
+                t::LEVEL_BAND_MIN..=t::LEVEL_BAND_MAX,
+                " m",
+            );
+            cx.toggle(
+                tr!("tactical-map-limit-below"),
+                tr!("tactical-map-limit-below-help"),
+                &field!(maps.highland_tactical.map_limit_below),
+            );
+            let no_limit = off || !cx.s.maps.highland_tactical.map_limit_below;
+            cx.greyed(no_limit);
+            cx.slider_whole(
+                tr!("tactical-map-below-limit"),
+                tr!("tactical-map-below-limit-help"),
+                &field!(maps.highland_tactical.map_below_limit),
+                t::BELOW_LIMIT_MIN..=t::BELOW_LIMIT_MAX,
+                " m",
+            );
+            cx.greyed(off);
+            cx.toggle(
+                tr!("tactical-map-show-invisible"),
+                tr!("tactical-map-show-invisible-help"),
+                &field!(maps.highland_tactical.map_show_invisible),
+            );
+            cx.toggle(
+                tr!("tactical-map-levels"),
+                tr!("tactical-map-levels-help"),
+                &field!(maps.highland_tactical.map_levels),
+            );
+            cx.toggle(
+                tr!("tactical-map-hide-far"),
+                tr!("tactical-map-hide-far-help"),
+                &field!(maps.highland_tactical.hide_far_height),
+            );
+            cx.greyed(off || !cx.s.maps.highland_tactical.hide_far_height);
+            cx.slider_whole(
+                tr!("tactical-map-hide-height"),
+                tr!("tactical-map-hide-height-help"),
+                &field!(maps.highland_tactical.hide_height),
+                t::HIDE_HEIGHT_MIN..=t::HIDE_HEIGHT_MAX,
+                " m",
+            );
+            cx.greyed(off);
+            cx.toggle(
+                tr!("tactical-map-color-prims"),
+                tr!("tactical-map-color-prims-help"),
+                &field!(maps.highland_tactical.map_color_prims),
+            );
+            highland_percent(
+                cx,
+                tr!("tactical-map-background"),
+                tr!("tactical-map-background-help"),
+                &field!(maps.highland_tactical.map_background),
+                t::BACKGROUND_MIN..=1.0,
+            );
+            highland_percent(
+                cx,
+                tr!("tactical-map-fill-opacity"),
+                tr!("tactical-map-fill-opacity-help"),
+                &field!(maps.highland_tactical.map_fill_opacity),
+                t::FILL_OPACITY_MIN..=1.0,
+            );
+            cx.toggle(
+                tr!("tactical-map-clear-outside"),
+                tr!("tactical-map-clear-outside-help"),
+                &field!(maps.highland_tactical.map_clear_outside),
+            );
+            cx.toggle(tr!("tactical-map-grid"), tr!("tactical-map-grid-help"), &field!(maps.highland_tactical.map_grid));
+            cx.greyed(off || !cx.s.maps.highland_tactical.map_grid);
+            highland_percent(
+                cx,
+                tr!("highland-minimap-grid-opacity"),
+                "",
+                &field!(maps.highland_tactical.map_grid_opacity),
+                t::OVERLAY_OPACITY_MIN..=1.0,
+            );
+            cx.color(tr!("highland-minimap-grid-color"), "", &field!(maps.highland_tactical.map_grid_color));
+            cx.greyed(off);
+            cx.toggle(tr!("tactical-map-rings"), tr!("tactical-map-rings-help"), &field!(maps.highland_tactical.map_rings));
+            cx.greyed(off || !cx.s.maps.highland_tactical.map_rings);
+            highland_percent(
+                cx,
+                tr!("highland-minimap-rings-opacity"),
+                "",
+                &field!(maps.highland_tactical.map_rings_opacity),
+                t::OVERLAY_OPACITY_MIN..=1.0,
+            );
+            cx.color(tr!("highland-minimap-rings-color"), "", &field!(maps.highland_tactical.map_rings_color));
+            cx.greyed(off);
+            cx.toggle(tr!("tactical-map-names"), tr!("tactical-map-names-help"), &field!(maps.highland_tactical.map_names));
+        });
+    });
 }

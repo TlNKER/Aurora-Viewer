@@ -59,6 +59,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+pub(crate) mod highland_tactical;
 mod prims;
 pub use prims::alternate as alternate_prims;
 
@@ -209,6 +210,8 @@ pub struct MiniMap {
     /// left the avatar, gliding between the two.
     follow: f32,
     prims: prims::Prims,
+    /// Highland: the tactical look's blocks and pins (`highland_tactical`).
+    tactical: highland_tactical::Cache,
     parcels: Option<Raster>,
     /// What `parcels` was drawn with: Show › Land for sale, Banned parcels.
     parcels_filled: (bool, bool),
@@ -1410,6 +1413,12 @@ impl MiniMap {
                 (opacity * 255.0).round() as u8,
             ))
             .inner_margin(egui::Margin::same(2));
+        // Highland: the tactical radar is a disc over the world, nothing behind it
+        let frame = if highland_tactical::active(&opts.highland_tactical) {
+            highland_tactical::frame(frame)
+        } else {
+            frame
+        };
         // like the floaters, it keeps its corner when the viewer window
         // changes size and snaps to the other windows
         super::widgets::bare_window(
@@ -1492,9 +1501,14 @@ impl MiniMap {
         let now = Instant::now();
         let dt = ui.input(|i| i.stable_dt).min(0.1);
         opts.mini_scale = opts.mini_scale.clamp(MAP_SCALE_MIN, MAP_SCALE_MAX);
+        // Highland: the tactical look (Vulpex's radar); past its bezel the
+        // map is empty space: no wheel, tooltip, pick, click or menu there
+        // (a drag started on the disc goes on)
+        let tac = highland_tactical::active(&opts.highland_tactical);
+        let off_disc = tac && !resp.dragged() && resp.hover_pos().is_some_and(|m| !highland_tactical::on_disc(rect, m));
 
         // --- input: wheel zoom, drag pan, auto-center ---
-        if interactive && resp.hovered() {
+        if interactive && resp.hovered() && !off_disc {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0.0 {
                 let old = opts.mini_scale;
@@ -1537,7 +1551,7 @@ impl MiniMap {
         let scale = opts.mini_scale;
         let ppm = scale / 256.0;
         // MiniMapRotate: atan2(at.x, at.y) turns the camera direction up
-        let rot = if opts.mini_rotate { cam.dir.x.atan2(cam.dir.y) } else { 0.0 };
+        let rot = if tac || opts.mini_rotate { cam.dir.x.atan2(cam.dir.y) } else { 0.0 };
         // Centred on our avatar while the camera stays with it, and on the
         // camera once it has left (`MapCamera::detached`), gliding from one
         // to the other. Deliberate difference: LLNetMap::draw always centres
@@ -1547,9 +1561,16 @@ impl MiniMap {
         self.follow = eased_follow(self.follow, cam.detached, dt);
         let me_g = to_global(world, world.agent.position);
         let eye = to_global(world, cam.pos);
+        // (the radar always follows you)
+        let camera = if tac {
+            self.pan = Vec2::ZERO;
+            me_g
+        } else {
+            map_origin(me_g, eye, self.follow)
+        };
         let view = View {
             center: rect.center() + self.pan,
-            origin: map_origin(me_g, eye, self.follow),
+            origin: camera,
             ppm,
             cos: rot.cos(),
             sin: rot.sin(),
@@ -1559,6 +1580,16 @@ impl MiniMap {
         let main = world.main_region;
         let mut regions: Vec<_> = world.regions.values().collect();
         regions.sort_by_key(|r| Some(r.handle) == main);
+        if tac {
+            regions.clear();
+            // the prims are the map's own layer, cut to the disc, between
+            // the ground and the grid
+            self.tactical.ground(&painter, &view, rect, world, &opts.highland_tactical);
+            let from = highland_tactical::painter_len(&painter);
+            self.prims.draw(ui, rect, &view, world, opts, now);
+            highland_tactical::clip_painted(&painter, from, view.center, highland_tactical::radar_radius(rect));
+            self.tactical.under(&painter, &view, rect, world, &opts.highland_tactical, now);
+        }
         for r in regions {
             let (ox, oy) = aurora_net::handle_to_origin(r.handle);
             let (w, h) = (r.heightmap.size_x.max(256), r.heightmap.size_y.max(256));
@@ -1595,9 +1626,9 @@ impl MiniMap {
         }
 
         // --- the prims, as the ground they cover ---
-        if opts.mini_objects {
+        if opts.mini_objects && !tac {
             self.prims.draw(ui, rect, &view, world, opts, now);
-        } else {
+        } else if !tac {
             self.prims = prims::Prims::default();
         }
 
@@ -1605,7 +1636,7 @@ impl MiniMap {
         let diag = rect.width().hypot(rect.height());
         let img = ((diag * 0.5).max(1.0).log2().ceil().exp2() as usize).clamp(64, 512);
         let cam_g = view.to_global(rect.center());
-        if opts.mini_property_lines {
+        if opts.mini_property_lines && !tac {
             let overlay_gen = world.map.overlay_generation;
             // (drawn again at once when Show changes what fills the cells,
             // as the collision parcel's mark comes and goes)
@@ -1649,11 +1680,13 @@ impl MiniMap {
 
         // --- camera cone: points up when rotating, else along the camera;
         // under the marks, where the reference viewers draw it over them ---
-        let heading = if opts.mini_rotate { FRAC_PI_2 } else { cam.dir.y.atan2(cam.dir.x) };
-        let apex = view.to_screen(eye.0, eye.1);
-        draw_cone(&painter, apex, heading, cam.hfov.clamp(0.1, PI * 0.95), cam.far * ppm, own);
+        // (the radar's cone starts at you and stops at the edge of its disc)
+        let heading = if tac || opts.mini_rotate { FRAC_PI_2 } else { cam.dir.y.atan2(cam.dir.x) };
+        let apex = if tac { view.to_screen(camera.0, camera.1) } else { view.to_screen(eye.0, eye.1) };
+        let cone = if tac { (cam.far * ppm).min(highland_tactical::radar_radius(rect)) } else { cam.far * ppm };
+        draw_cone(&painter, apex, heading, cam.hfov.clamp(0.1, PI * 0.95), cone, own);
         // the camera itself once it has left the avatar, under the marks
-        if self.follow > 0.0 {
+        if self.follow > 0.0 && !tac {
             draw_camera(&painter, p, apex, self.follow);
         }
 
@@ -1668,14 +1701,62 @@ impl MiniMap {
 
         // --- avatars ---
         let dot_r = (DOT_SCALE * ppm).max(MIN_DOT_RADIUS);
-        let pointer = resp.hover_pos();
+        let pointer = resp.hover_pos().filter(|_| !off_disc);
+        // (the radar: what is painted from here to the tracking beacon is
+        // cut to its disc)
+        let clip_from = tac.then(|| highland_tactical::painter_len(&painter));
         let mut closest: Option<(f32, Uuid, Vec3, bool)> = None;
         let mut under: Vec<Uuid> = Vec::new();
+        let me_pos = world.agent.position;
+        let sim = highland_tactical::main_bounds(world);
+        let radar_r = highland_tactical::radar_radius(rect);
         let (mut dots, loaded) = avatars_of_pass(ui.ctx(), world);
         self.glide.step(&mut dots[loaded..], now);
         for (id, pos, known) in dots {
             let g = to_global(world, pos);
             let sp = view.to_screen(g.0, g.1);
+            // Highland: the radar shows the sim you are on only, and pins
+            // those past its disc on the bezel; its contacts are squares
+            if tac {
+                let t = &opts.highland_tactical;
+                if !highland_tactical::in_sim(sim, g)
+                    || highland_tactical::hidden_by_height(t, known.then_some(pos.z - me_pos.z))
+                {
+                    continue;
+                }
+                let col = avatar_color(world, &id);
+                if let Some(dir) = highland_tactical::ring_direction(view.center, radar_r, sp) {
+                    let distance = if known {
+                        (pos - me_pos).length()
+                    } else {
+                        (pos - me_pos).truncate().length()
+                    };
+                    self.tactical.pin(dir, col, distance, false);
+                    continue;
+                }
+                let tag = if t.map_names {
+                    highland_tactical::tag(
+                        world.social.is_friend(&id),
+                        || avatar_name(world, &id, MiniAvatarNameFormat::Display),
+                        pos,
+                        me_pos,
+                    )
+                } else {
+                    String::new()
+                };
+                let dz = known.then_some(pos.z - me_pos.z);
+                highland_tactical::contact(&painter, sp, dot_r, col, dz, highland_tactical::band(t), &tag);
+                if let Some(m) = pointer {
+                    let d = sp.distance(m);
+                    if d < dot_r * PICK_SCALE {
+                        under.push(id);
+                        if closest.as_ref().is_none_or(|c| d < c.0) {
+                            closest = Some((d, id, pos, known));
+                        }
+                    }
+                }
+                continue;
+            }
             // the avatars selected in People › Near you (LLNetMap::draw,
             // indra/newview/llnetmap.cpp, fed by FSPanelRadar::onRadarListCommitted,
             // fspanelradar.cpp): a ring in view, an arrow on the border out of
@@ -1728,13 +1809,25 @@ impl MiniMap {
             let sp = view.to_screen(t.x, t.y);
             draw_tracking(&painter, rect, sp, TRACK_COLOR, t.z - cam.pos.z, None);
         }
+        if let Some(from) = clip_from {
+            highland_tactical::clip_painted(&painter, from, view.center, radar_r);
+            // the tracked place past the disc: a pin on its bezel
+            let me_g = to_global(world, me_pos);
+            if let Some(t) = &world.map.track {
+                let sp = view.to_screen(t.x, t.y);
+                if let Some(dir) = highland_tactical::ring_direction(view.center, radar_r, sp) {
+                    let distance = ((t.x - me_g.0).hypot(t.y - me_g.1) as f32).hypot(t.z - me_pos.z);
+                    self.tactical.pin(dir, TRACK_COLOR, distance, true);
+                }
+            }
+        }
 
         // --- chat rings: the region's whisper, say and shout ranges (10,
         // 20 and 100 m unless an OpenSim region says otherwise) ---
         let me = world.agent.position;
         let gme = to_global(world, me);
         let me_at = view.to_screen(gme.0, gme.1);
-        if k.map_ranges {
+        if k.map_ranges && !tac {
             let ranges = crate::world::radar::chat_ranges();
             for (on, r, col) in [
                 (k.map_whisper_on, ranges.whisper, k.map_whisper),
@@ -1749,7 +1842,9 @@ impl MiniMap {
 
         // --- self, over its rings; out of the frame of a map that follows
         // the camera, an arrow on the border points back at us (ours) ---
-        if self.follow > 0.0 && !rect.expand(dot_r).contains(me_at) {
+        if tac {
+            highland_tactical::me(&painter, &view, gme, world.agent.yaw, dot_r);
+        } else if self.follow > 0.0 && !rect.expand(dot_r).contains(me_at) {
             draw_tracking(&painter, rect, me_at, own, 0.0, None);
         } else {
             if let Some(halo) = self.voices.get(&world.agent_id).and_then(|voice| voice.halo()) {
@@ -1766,23 +1861,28 @@ impl MiniMap {
 
         // --- scale, buttons and compass: the letters move off the other two ---
         let radius = ui.visuals().widgets.inactive.corner_radius;
-        let room = rect.width() >= 150.0 && rect.height() >= 110.0;
+        let room = rect.width() >= 150.0 && rect.height() >= 110.0 && !tac;
         let buttons = (interactive && room && ui.rect_contains_pointer(rect)).then(|| buttons_rect(rect));
         let scale_chip = if room {
             draw_scale(&painter, p, rect, ppm, radius, buttons)
         } else {
             None
         };
-        let look = Directions {
-            north: Some((p.ink, chip_fill(p), radius)),
-            major: LETTERS,
-            minor: LETTERS.gamma_multiply(0.75),
-            shadow: true,
-            minor_from: Some(MINOR_DIRECTIONS_MIN_SIDE),
-        };
-        draw_directions_styled(&painter, rect, rot, 12.0, &look, |label| {
-            [buttons, scale_chip].into_iter().flatten().any(|taken| taken.intersects(label))
-        });
+        if tac {
+            // the radar's bezel carries the compass
+            self.tactical.over(&painter, &view, rect, world, &opts.highland_tactical);
+        } else {
+            let look = Directions {
+                north: Some((p.ink, chip_fill(p), radius)),
+                major: LETTERS,
+                minor: LETTERS.gamma_multiply(0.75),
+                shadow: true,
+                minor_from: Some(MINOR_DIRECTIONS_MIN_SIDE),
+            };
+            draw_directions_styled(&painter, rect, rot, 12.0, &look, |label| {
+                [buttons, scale_chip].into_iter().flatten().any(|taken| taken.intersects(label))
+            });
+        }
 
         if !interactive {
             return actions;
@@ -1898,7 +1998,7 @@ impl MiniMap {
 
         // --- double click (FSNetMapDoubleClickAction) ---
         if resp.double_clicked()
-            && let Some(m) = resp.interact_pointer_pos()
+            && let Some(m) = resp.interact_pointer_pos().filter(|m| !tac || highland_tactical::on_disc(rect, *m))
         {
             let (x, y) = view.to_global(m);
             let z = to_global_z(world, x, y);
@@ -1916,7 +2016,7 @@ impl MiniMap {
 
         // --- context menu (menu_mini_map.xml) ---
         if resp.secondary_clicked()
-            && let Some(m) = resp.interact_pointer_pos()
+            && let Some(m) = resp.interact_pointer_pos().filter(|m| !tac || highland_tactical::on_disc(rect, *m))
         {
             self.popup = Some((view.to_global(m), under.clone()));
         }

@@ -1,0 +1,1000 @@
+//! Highland: the tactical look of the mini-map, from the Vulpex viewer
+//! (Enyavelanna/Vulpex-viewer, `vulpex/combat/tactical_map.rs`, GPL-3.0),
+//! without its Combat parts (sides, danger zones, pings): a round radar
+//! centred on you and turned so that your look direction points up, with a
+//! plain dark ground, the prims of your level (and, if chosen, none far
+//! under you: a city in the sky over a ground build), a lettered grid, range
+//! rings and a compass bezel. Preferences › Highland › Mini-map chooses it
+//! instead of the regular mini-map (Ctrl+Shift+M shows whichever is chosen).
+//!
+//! The prims between the ground and the grid are the mini-map's own layer
+//! (`ui::minimap::prims`), which asks this module for the bounds chosen
+//! (`band`, `below_reach`, `fill_opacity`, `invisible`). The blocks gathered
+//! here are for what that layer does not say: the surface you stand on, the
+//! named trees and how far the builds of the other levels are.
+use crate::settings::HighlandTactical as Settings;
+use crate::{ui::minimap::View, world::World};
+use aurora_i18n::tr;
+use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use glam::{Quat, Vec3};
+use std::time::{Duration, Instant};
+
+/// A setting within its bounds, its default when the file said nonsense.
+fn bounded(value: f32, min: f32, max: f32, default: f32) -> f32 {
+    if value.is_finite() { value.clamp(min, max) } else { default }
+}
+/// The default and the bounds of `Settings::level_band`, in metres.
+pub(crate) const LEVEL_BAND: f32 = 250.0;
+pub(crate) const LEVEL_BAND_MIN: f32 = 5.0;
+pub(crate) const LEVEL_BAND_MAX: f32 = 500.0;
+
+/// The default and the bounds of `Settings::map_below_limit`, in metres.
+pub(crate) const BELOW_LIMIT: f32 = 250.0;
+pub(crate) const BELOW_LIMIT_MIN: f32 = 20.0;
+pub(crate) const BELOW_LIMIT_MAX: f32 = 1000.0;
+/// The default and the bounds of `Settings::hide_height`, in metres.
+pub(crate) const HIDE_HEIGHT: f32 = 250.0;
+pub(crate) const HIDE_HEIGHT_MIN: f32 = 20.0;
+pub(crate) const HIDE_HEIGHT_MAX: f32 = 1000.0;
+/// The default and the lowest opacity of the radar's ground, and of the
+/// fills of its blocks: low enough, the world shows a little behind.
+pub(crate) const BACKGROUND_OPACITY: f32 = 0.8;
+pub(crate) const BACKGROUND_MIN: f32 = 0.1;
+pub(crate) const FILL_OPACITY: f32 = 0.75;
+pub(crate) const FILL_OPACITY_MIN: f32 = 0.2;
+/// The default colour of the grid and of the range rings (Vulpex's copper),
+/// their default opacities, and the lowest one: their switches hide them.
+pub(crate) const OVERLAY_COLOR: [u8; 4] = [241, 139, 83, 255];
+pub(crate) const GRID_OPACITY: f32 = 0.13;
+pub(crate) const RINGS_OPACITY: f32 = 0.24;
+pub(crate) const OVERLAY_OPACITY_MIN: f32 = 0.05;
+/// Blocks smaller than this on every side are left out: props, not cover.
+const MIN_SIDE: f32 = 1.0;
+/// A build past the band is named by the marker only from this size up.
+const BUILD_SIDE: f32 = 4.0;
+/// Beyond the band, how much farther blocks are still gathered for the
+/// marker of the other level.
+const MARKER_REACH: f32 = 400.0;
+const CUTAWAY_HEIGHT: f32 = 50.0;
+const SUPPORT_TOLERANCE: f32 = 0.35;
+
+const MAX_BLOCKS: usize = 8000;
+const REFRESH: Duration = Duration::from_millis(500);
+const RECENTER_M: f64 = 8.0;
+/// Grid cells, in metres, anchored to the south-west corner of each region.
+pub(crate) const CELL: f64 = 32.0;
+
+use crate::build::edits::{FLAGS_PHANTOM, FLAGS_TEMPORARY_ON_REZ};
+
+// theme-guard: content — the tactical map's own colours, over its own dark ground (Vulpex's colours: Graphite, Chalk, Copper, Apricot)
+const GROUND: Color32 = Color32::from_rgb(15, 17, 20);
+const LOW_FILL: Color32 = Color32::from_rgb(54, 59, 66);
+const BLOCK_EDGE: Color32 = Color32::from_rgb(201, 195, 188);
+const COPPER: Color32 = Color32::from_rgb(241, 139, 83);
+const APRICOT: Color32 = Color32::from_rgb(255, 209, 168);
+const CHALK: Color32 = Color32::from_rgb(250, 245, 239);
+const PLATE: Color32 = Color32::from_rgba_premultiplied(20, 22, 25, 220);
+const OUTLINE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 200);
+const BEZEL: Color32 = Color32::from_rgba_premultiplied(9, 10, 12, 225);
+
+/// The width of the compass bezel around the radar disc, in points.
+const BEZEL_W: f32 = 14.0;
+
+/// The radius of the radar disc in `rect`.
+pub(crate) fn radar_radius(rect: Rect) -> f32 {
+    (rect.width().min(rect.height()) * 0.5 - BEZEL_W).max(10.0)
+}
+
+/// The south-west corner and the size of the sim you are on, in global
+/// metres.
+pub(crate) fn main_bounds(world: &World) -> Option<[f64; 4]> {
+    let h = world.main_region?;
+    let (ox, oy) = aurora_net::handle_to_origin(h);
+    let (w, d) = world
+        .regions
+        .get(&h)
+        .map_or((256, 256), |r| (r.heightmap.size_x.max(256), r.heightmap.size_y.max(256)));
+    Some([ox as f64, oy as f64, w as f64, d as f64])
+}
+
+/// Whether `g` (global metres) lies in the sim of `bounds` (`main_bounds`);
+/// with no sim known yet, everything does.
+pub(crate) fn in_sim(bounds: Option<[f64; 4]>, g: (f64, f64)) -> bool {
+    bounds.is_none_or(|[x, y, w, d]| g.0 >= x && g.0 < x + w && g.1 >= y && g.1 < y + d)
+}
+
+/// The direction from the disc's `center` towards `at`, when `at` lies past
+/// `radius`: where its pin goes on the bezel.
+pub(crate) fn ring_direction(center: Pos2, radius: f32, at: Pos2) -> Option<Vec2> {
+    let d = at - center;
+    (d.length() > radius && d.length() > 1e-3).then(|| d.normalized())
+}
+
+/// An avatar of your sim, or a place (a ping, the tracked place), past the
+/// edge of the disc.
+#[derive(Clone, Debug)]
+pub(crate) struct Pin {
+    dir: Vec2,
+    color: Color32,
+    distance: f32,
+    /// A place: a diamond on the bezel; an avatar is a triangle.
+    place: bool,
+}
+
+/// Whether the mini-map takes the tactical look: the one chosen in
+/// Preferences.
+pub(crate) fn active(cfg: &Settings) -> bool {
+    cfg.enabled
+}
+
+/// `Settings::level_band`, within bounds whatever the file said.
+pub(crate) fn band(cfg: &Settings) -> f32 {
+    bounded(cfg.level_band, LEVEL_BAND_MIN, LEVEL_BAND_MAX, LEVEL_BAND)
+}
+
+/// How far under you the radar draws prims: no limit unless
+/// `Settings::map_limit_below` is on.
+pub(crate) fn below_reach(cfg: &Settings) -> f32 {
+    if cfg.map_limit_below {
+        bounded(cfg.map_below_limit, BELOW_LIMIT_MIN, BELOW_LIMIT_MAX, BELOW_LIMIT)
+    } else {
+        f32::INFINITY
+    }
+}
+
+/// Whether a contact `dz` metres above (or below) you is hidden by
+/// `Settings::hide_far_height`. Unknown height (`None`) is never hidden.
+pub(crate) fn hidden_by_height(cfg: &Settings, dz: Option<f32>) -> bool {
+    cfg.hide_far_height && dz.is_some_and(|dz| dz.abs() >= bounded(cfg.hide_height, HIDE_HEIGHT_MIN, HIDE_HEIGHT_MAX, HIDE_HEIGHT))
+}
+
+/// `Settings::map_background`, within bounds whatever the file said.
+pub(crate) fn background_opacity(cfg: &Settings) -> f32 {
+    bounded(cfg.map_background, BACKGROUND_MIN, 1.0, BACKGROUND_OPACITY)
+}
+
+/// `Settings::map_fill_opacity`, within bounds whatever the file said.
+pub(crate) fn fill_opacity(cfg: &Settings) -> f32 {
+    bounded(cfg.map_fill_opacity, FILL_OPACITY_MIN, 1.0, FILL_OPACITY)
+}
+
+/// The colours of an overlay of the radar: its lines, at the opacity the
+/// person picked, and its words, `text` times as opaque so that they read
+/// over faint lines.
+fn overlay_colors(color: [u8; 4], opacity: f32, default: f32, text: f32) -> (Color32, Color32) {
+    let opacity = bounded(opacity, OVERLAY_OPACITY_MIN, 1.0, default);
+    let solid = Color32::from_rgb(color[0], color[1], color[2]);
+    (faded(solid, opacity), faded(solid, opacity * text))
+}
+
+/// The grid's lines and its cell names, these nearer to chalk.
+fn grid_colors(cfg: &Settings) -> (Color32, Color32) {
+    let [r, g, b, _] = cfg.map_grid_color;
+    let (lines, _) = overlay_colors(cfg.map_grid_color, cfg.map_grid_opacity, GRID_OPACITY, 1.0);
+    let pale = |c: u8, chalk: u8| ((u16::from(c) * 2 + u16::from(chalk) * 3) / 5) as u8;
+    let name = [pale(r, CHALK.r()), pale(g, CHALK.g()), pale(b, CHALK.b()), 255];
+    let (_, names) = overlay_colors(name, cfg.map_grid_opacity, GRID_OPACITY, 2.5);
+    (lines, names)
+}
+
+/// The range rings and their distances.
+fn ring_colors(cfg: &Settings) -> (Color32, Color32) {
+    overlay_colors(cfg.map_rings_color, cfg.map_rings_opacity, RINGS_OPACITY, 3.0)
+}
+
+/// `color` with its opacity scaled by `k`.
+fn faded(color: Color32, k: f32) -> Color32 {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * k.clamp(0.0, 1.0)).round() as u8)
+}
+
+/// One prim of your sim, and its height span (region metres).
+#[derive(Debug)]
+struct Block {
+    pose: PrimBox,
+    tree: bool,
+    bottom: f32,
+    top: f32,
+    /// Its longest side.
+    side: f32,
+    /// The ground its box covers, in square metres.
+    area: f32,
+}
+
+impl Block {
+    /// Some of it stands within `band` metres of the height `z`.
+    fn within(&self, z: f32, band: f32) -> bool {
+        self.bottom <= z + band && self.top >= z - band
+    }
+}
+
+/// Keep the last confirmed surface through a jump. Long falls and flight
+/// return to avatar height until a nearby support is confirmed again.
+fn floor_reference(previous: Option<f32>, contact: Option<f32>, feet: f32, free: bool) -> Option<f32> {
+    if free {
+        None
+    } else {
+        contact.or(previous.filter(|h| (feet - h).abs() <= CUTAWAY_HEIGHT))
+    }
+}
+
+/// Region-space box used for vertical ray hits and horizontal roof cuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PrimBox {
+    center: Vec3,
+    rotation: Quat,
+    size: Vec3,
+}
+
+impl PrimBox {
+    fn vertical_span(self, at: Vec3) -> Option<(f32, f32)> {
+        let inv = self.rotation.conjugate();
+        let start = inv * (at - self.center);
+        let dir = inv * Vec3::Z;
+        let half = self.size * 0.5;
+        let (mut low, mut high) = (f32::NEG_INFINITY, f32::INFINITY);
+        for axis in 0..3 {
+            if dir[axis].abs() < 1e-6 {
+                if start[axis].abs() > half[axis] {
+                    return None;
+                }
+            } else {
+                let a = (-half[axis] - start[axis]) / dir[axis];
+                let b = (half[axis] - start[axis]) / dir[axis];
+                low = low.max(a.min(b));
+                high = high.min(a.max(b));
+            }
+        }
+        (low <= high).then_some((at.z + low, at.z + high))
+    }
+
+    /// Half its height once turned, and the area of its shadow on the
+    /// ground: a box shows from above one face of each pair, each by the
+    /// part of its normal that points up.
+    fn spread(self) -> (f32, f32) {
+        let up = (self.rotation.conjugate() * Vec3::Z).abs();
+        let s = self.size;
+        (up.dot(s) * 0.5, up.dot(Vec3::new(s.y * s.z, s.z * s.x, s.x * s.y)))
+    }
+}
+
+/// The column letters of a grid cell: A to Z, then AA, AB…
+pub(crate) fn column_letters(mut column: usize) -> String {
+    let mut out = Vec::new();
+    loop {
+        out.push(b'A' + (column % 26) as u8);
+        if column < 26 {
+            break;
+        }
+        column = column / 26 - 1;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// The name of the cell at `local` (region metres) in a region `size_y`
+/// metres deep: columns from the west (A), rows from the north (1), so that
+/// it reads like a printed map.
+pub(crate) fn cell_name(local_x: f32, local_y: f32, size_y: u32) -> String {
+    let rows = (size_y as f64 / CELL).ceil().max(1.0) as usize;
+    let column = (local_x.max(0.0) as f64 / CELL) as usize;
+    let from_south = ((local_y.max(0.0) as f64 / CELL) as usize).min(rows - 1);
+    format!("{}{}", column_letters(column), rows - from_south)
+}
+
+/// The blocks around the map, gathered twice a second (the world's
+/// objects move little between two looks).
+#[derive(Default)]
+pub(crate) struct Cache {
+    blocks: Vec<Block>,
+    support: Option<f32>,
+    region: Option<u64>,
+    slice: f32,
+    last_position: Option<Vec3>,
+    built: Option<Instant>,
+    center: (f64, f64),
+    half_m: f64,
+    z: f32,
+    /// This frame's pins, drawn on the bezel by `over`.
+    pins: Vec<Pin>,
+}
+
+impl Cache {
+    /// An avatar of your sim past the edge of the disc: a pin on the bezel
+    /// at its bearing, `distance` metres away.
+    pub(crate) fn pin(&mut self, dir: Vec2, color: Color32, distance: f32, place: bool) {
+        self.pins.push(Pin {
+            dir,
+            color,
+            distance,
+            place,
+        });
+    }
+
+    fn refresh(&mut self, world: &World, center: (f64, f64), half_m: f64, z: f32, band: f32, now: Instant) {
+        let stale = self.built.is_none_or(|t| now.duration_since(t) >= REFRESH)
+            || (self.center.0 - center.0).hypot(self.center.1 - center.1) > RECENTER_M
+            || half_m > self.half_m
+            || (z - self.z).abs() > band * 0.5;
+        if !stale {
+            return;
+        }
+        let reach = half_m * 1.25 + 16.0;
+        self.blocks = gather(world, center, reach, z, band + MARKER_REACH);
+        self.built = Some(now);
+        self.center = center;
+        self.half_m = reach;
+        self.z = z;
+    }
+
+    /// The radar's ground, under the prims.
+    pub(crate) fn ground(&self, painter: &egui::Painter, view: &View, rect: Rect, world: &World, cfg: &Settings) {
+        paint_ground(
+            painter,
+            view,
+            rect,
+            main_bounds(world).filter(|_| cfg.map_clear_outside),
+            background_opacity(cfg),
+        );
+    }
+
+    /// Under the avatars: the grid, the rings and the trees of your level.
+    pub(crate) fn under(&mut self, painter: &egui::Painter, view: &View, rect: Rect, world: &World, cfg: &Settings, now: Instant) {
+        self.pins.clear();
+        // the disc only: past it the world shows through
+        let (c, radius) = (view.center, radar_radius(rect));
+        let agent = world.agent.position;
+        if self.region != world.main_region || self.last_position.is_some_and(|p| p.distance(agent) > CUTAWAY_HEIGHT) {
+            self.support = None;
+            self.built = None;
+        }
+        self.region = world.main_region;
+        self.last_position = Some(agent);
+        let band = band(cfg);
+        let half_m = (rect.width().hypot(rect.height()) * 0.5 / view.ppm.max(1e-3)) as f64;
+        self.refresh(world, view.to_global(rect.center()), half_m, agent.z, band, now);
+
+        let avatar = world.objects.index_of_uuid(&world.agent_id).and_then(|i| world.objects.get(i));
+        let half_height = avatar.map(|o| o.scale.z * 0.5).filter(|h| h.is_finite() && *h > 0.0).unwrap_or(0.9);
+        let reported = world.agent.server_pos;
+        let feet = reported.z - half_height;
+        let near_feet = |h: &f32| (feet - *h).abs() <= SUPPORT_TOLERANCE;
+        let terrain = world.ground_height(reported);
+        let contact = avatar
+            .and_then(|o| o.foot_plane)
+            .filter(|p| p.is_finite() && p.z > 0.1)
+            .map(|p| (p.w - p.x * reported.x - p.y * reported.y) / p.z)
+            .filter(near_feet);
+        let floor = contact.or_else(|| terrain.filter(near_feet)).or_else(|| {
+            self.blocks
+                .iter()
+                .filter(|b| !b.tree && b.bottom <= feet + SUPPORT_TOLERANCE && b.top >= feet - SUPPORT_TOLERANCE)
+                .filter_map(|b| b.pose.vertical_span(reported).map(|(_, high)| high))
+                .filter(near_feet)
+                .max_by(f32::total_cmp)
+        });
+        self.support = floor_reference(self.support, floor, feet, world.agent.flying || world.agent.is_sitting());
+        let z = self.support.map_or(agent.z, |floor| floor + half_height);
+        self.slice = z;
+        for b in self.blocks.iter().filter(|b| b.tree && b.within(z, band)) {
+            let (x, y) = crate::ui::minimap::to_global(world, b.pose.center);
+            let at = view.to_screen(x, y);
+            if at.distance(c) <= radius - 4.0 {
+                painter.circle_filled(at, 3.0, LOW_FILL);
+                painter.circle_stroke(at, 3.0, Stroke::new(1.0, BLOCK_EDGE));
+            }
+        }
+        if cfg.map_grid {
+            grid(painter, view, rect, world, grid_colors(cfg));
+        }
+        if cfg.map_rings {
+            range_rings(painter, view, rect, ring_colors(cfg));
+        }
+    }
+
+    /// Over everything: the bezel round the disc and its pins, then, at the
+    /// bottom of the disc, your cell with the radar's range and the markers
+    /// of the other levels. Nothing is drawn past the bezel.
+    pub(crate) fn over(&self, painter: &egui::Painter, view: &View, rect: Rect, world: &World, cfg: &Settings) {
+        bezel(painter, view, rect);
+        let (c, radius) = (view.center, radar_radius(rect));
+        let font = FontId::proportional(9.0);
+        // avatars first: a distance that would cover another one is left out
+        let mut labels: Vec<Rect> = Vec::new();
+        for pin in self.pins.iter().filter(|p| !p.place).chain(self.pins.iter().filter(|p| p.place)) {
+            let n = vec2(-pin.dir.y, pin.dir.x);
+            if pin.place {
+                // a place: a hollow diamond on the bezel
+                let mid = c + pin.dir * (radius + 4.0);
+                let diamond = vec![mid + pin.dir * 5.5, mid + n * 4.5, mid - pin.dir * 5.5, mid - n * 4.5];
+                painter.add(Shape::convex_polygon(diamond.clone(), OUTLINE, Stroke::NONE));
+                painter.add(Shape::closed_line(diamond, Stroke::new(2.0, pin.color)));
+            } else {
+                // an avatar: a solid triangle pointing out
+                let tip = c + pin.dir * (radius + 9.0);
+                let base = c + pin.dir * (radius - 1.0);
+                let tri = vec![tip, base + n * 5.0, base - n * 5.0];
+                painter.add(Shape::convex_polygon(tri, pin.color, Stroke::new(1.0, OUTLINE)));
+            }
+            let text = tr!("tactical-map-meters", value = format!("{:.0}", pin.distance));
+            let at = c + pin.dir * (radius - 11.0);
+            let size = painter.layout_no_wrap(text.clone(), font.clone(), pin.color).size();
+            let label = Rect::from_center_size(at, size);
+            if labels.iter().any(|l| l.intersects(label)) {
+                continue;
+            }
+            labels.push(label);
+            painter.text(at + vec2(1.0, 1.0), Align2::CENTER_CENTER, &text, font.clone(), OUTLINE);
+            painter.text(at, Align2::CENTER_CENTER, &text, font.clone(), pin.color);
+        }
+
+        let mut me = world.agent.position;
+        me.z = self.slice;
+        let size_y = world
+            .main_region
+            .and_then(|h| world.regions.get(&h))
+            .map_or(256, |r| r.heightmap.size_y.max(256));
+        let small = FontId::proportional(10.0);
+        let range = tr!("tactical-map-meters", value = format!("{:.0}", radius / view.ppm.max(1e-3)));
+        let mut line = format!("{} · {range}", cell_name(me.x, me.y, size_y));
+        // the other levels on the same chip: one line, not a stack
+        if cfg.map_levels {
+            let band = band(cfg);
+            let (mut above, mut below) = (None::<f32>, None::<f32>);
+            for b in self
+                .blocks
+                .iter()
+                .filter(|b| !b.tree && b.side >= BUILD_SIDE && !b.within(me.z, band))
+            {
+                let (nearest, gap) = if b.bottom > me.z {
+                    (&mut above, b.bottom - me.z)
+                } else {
+                    (&mut below, me.z - b.top)
+                };
+                *nearest = Some(nearest.map_or(gap, |n| n.min(gap)));
+            }
+            if let Some(d) = above {
+                line.push_str("   ");
+                line.push_str(&tr!("tactical-map-build-up", distance = format!("{d:.0}")));
+            }
+            if let Some(d) = below {
+                line.push_str("   ");
+                line.push_str(&tr!("tactical-map-build-down", distance = format!("{d:.0}")));
+            }
+        }
+        chip(painter, pos2(c.x, c.y + radius - 4.0), &line, CHALK, &small);
+    }
+}
+
+/// Whether every face of an object is see-through (alpha under 5%): a
+/// hidden trigger or an invisible wall is nothing to hide behind or see.
+/// An object whose faces are not known yet counts as visible.
+pub(crate) fn invisible(te: Option<&aurora_prim::te::TextureEntry>) -> bool {
+    te.is_some_and(|te| te.faces.iter().all(|f| f.color[3] < 0.05))
+}
+
+/// The radar's ground at `opacity`: the whole disc, or only the part of it
+/// over your sim (`sim`, from `main_bounds`) so the world shows through
+/// past its edge.
+fn paint_ground(painter: &egui::Painter, view: &View, rect: Rect, sim: Option<[f64; 4]>, opacity: f32) {
+    let (c, radius) = (view.center, radar_radius(rect));
+    let ground = faded(GROUND, opacity);
+    let Some([x, y, w, d]) = sim else {
+        painter.circle_filled(c, radius, ground);
+        return;
+    };
+    let corners = [(x, y), (x + w, y), (x + w, y + d), (x, y + d)].map(|(gx, gy)| view.to_screen(gx, gy));
+    let part = clip_to_disc(corners.to_vec(), c, radius);
+    if part.len() >= 3 {
+        painter.add(Shape::convex_polygon(part, ground, Stroke::NONE));
+    }
+}
+
+/// The blocks within `reach` metres of `center` and `vertical` metres of
+/// `z`, the biggest first, as many as the map draws.
+fn gather(world: &World, center: (f64, f64), reach: f64, z: f32, vertical: f32) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let Some((ox, oy)) = world.main_origin() else {
+        return blocks;
+    };
+    for (_, o) in world.objects.iter() {
+        // the sim you are on only
+        if Some(o.key.region) != world.main_region {
+            continue;
+        }
+        // (Highland: the Linden trees; Vulpex names its own)
+        let tree = o.is_tree();
+        if !tree && (o.pcode != aurora_prim::params::LL_PCODE_VOLUME || o.update_flags & (FLAGS_PHANTOM | FLAGS_TEMPORARY_ON_REZ) != 0) {
+            continue;
+        }
+        if !tree && o.scale.max_element() < MIN_SIDE || !o.scale.is_finite() {
+            continue;
+        }
+        if !tree && invisible(o.te.as_deref()) {
+            continue;
+        }
+        // children follow their root; attachments and seated objects are left out
+        let (mut position, mut rotation) = (o.position, o.rotation);
+        if o.parent_id != 0 {
+            let Some(par) = world.objects.parent_of(o).and_then(|i| world.objects.get(i)) else {
+                continue;
+            };
+            if par.is_avatar() || par.parent_id != 0 {
+                continue;
+            }
+            position = par.position + par.rotation * o.position;
+            rotation = par.rotation * o.rotation;
+        }
+        let Some(off) = world.region_offset(o.key.region) else {
+            continue;
+        };
+        let position = position + off;
+        let radius = o.scale.length() * 0.5;
+        if (position.z - z).abs() > vertical + radius {
+            continue;
+        }
+        let (gx, gy) = (ox as f64 + position.x as f64, oy as f64 + position.y as f64);
+        if (gx - center.0).abs() > reach + radius as f64 || (gy - center.1).abs() > reach + radius as f64 {
+            continue;
+        }
+        let pose = PrimBox {
+            center: position,
+            rotation,
+            size: o.scale,
+        };
+        let (half_height, area) = pose.spread();
+        // (a NaN too: a prim without a shadow has nothing to stand on)
+        if area.is_nan() || area <= 1e-6 {
+            continue;
+        }
+        blocks.push(Block {
+            pose,
+            tree,
+            bottom: position.z - half_height,
+            top: position.z + half_height,
+            side: o.scale.max_element(),
+            area,
+        });
+    }
+    let keep = |b: &Block| b.tree || b.pose.vertical_span(world.agent.position).is_some();
+    blocks.sort_by_cached_key(|b| !keep(b));
+    let priority = blocks.partition_point(keep);
+    blocks[priority..].sort_by(|a, b| b.area.total_cmp(&a.area));
+    blocks.truncate(MAX_BLOCKS.max(priority));
+    blocks
+}
+
+/// The direction on screen of the bearing `angle` (radians from the east,
+/// counter-clockwise), however the map is turned.
+fn screen_dir(view: &View, angle: f32) -> Vec2 {
+    let (x, y) = view.origin;
+    let d = view.to_screen(x + angle.cos() as f64, y + angle.sin() as f64) - view.to_screen(x, y);
+    if d.length() > 1e-6 { d.normalized() } else { vec2(0.0, -1.0) }
+}
+
+/// The radar's range rings, at a third and two thirds of the disc, with
+/// their distance, and its crosshair, in the colours of `ring_colors`.
+fn range_rings(painter: &egui::Painter, view: &View, rect: Rect, (lines, words): (Color32, Color32)) {
+    let (c, radius) = (view.center, radar_radius(rect));
+    let stroke = Stroke::new(1.0, lines);
+    painter.line_segment([c - vec2(radius, 0.0), c + vec2(radius, 0.0)], stroke);
+    painter.line_segment([c - vec2(0.0, radius), c + vec2(0.0, radius)], stroke);
+    let font = FontId::proportional(9.0);
+    for k in [1.0, 2.0] {
+        let r = radius * k / 3.0;
+        painter.circle_stroke(c, r, stroke);
+        let metres = r / view.ppm.max(1e-3);
+        let text = tr!("tactical-map-meters", value = format!("{metres:.0}"));
+        painter.text(c + vec2(3.0, -r - 1.0), Align2::LEFT_BOTTOM, text, font.clone(), words);
+    }
+}
+
+/// The bezel round the disc, the one band the radar darkens past it, and
+/// the compass on it: a tick every 10°, a longer one every 45°, N E S W
+/// turned with the map.
+fn bezel(painter: &egui::Painter, view: &View, rect: Rect) {
+    let (c, radius) = (view.center, radar_radius(rect));
+    let outer = radius + BEZEL_W;
+    let steps = 96;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=steps {
+        let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+        let u = vec2(a.cos(), a.sin());
+        mesh.colored_vertex(c + u * radius, BEZEL);
+        mesh.colored_vertex(c + u * outer, BEZEL);
+    }
+    for i in 0..steps as u32 {
+        let k = i * 2;
+        mesh.add_triangle(k, k + 1, k + 3);
+        mesh.add_triangle(k, k + 3, k + 2);
+    }
+    painter.add(Shape::mesh(mesh));
+    painter.circle_stroke(c, radius, Stroke::new(1.5, COPPER));
+    painter.circle_stroke(c, outer, Stroke::new(1.0, COPPER.gamma_multiply(0.5)));
+    for deg in (0..360).step_by(10) {
+        let u = screen_dir(view, (deg as f32).to_radians());
+        let long = deg % 45 == 0;
+        let len = if long { 7.0 } else { 3.5 };
+        let stroke = Stroke::new(if long { 1.5 } else { 1.0 }, CHALK.gamma_multiply(if long { 0.8 } else { 0.4 }));
+        painter.line_segment([c + u * (radius + 1.0), c + u * (radius + 1.0 + len)], stroke);
+    }
+    let font = FontId::proportional(10.0);
+    for (label, deg, color) in [
+        (tr!("map-dir-e"), 0.0f32, CHALK),
+        (tr!("map-dir-n"), 90.0, APRICOT),
+        (tr!("map-dir-w"), 180.0, CHALK),
+        (tr!("map-dir-s"), 270.0, CHALK),
+    ] {
+        let u = screen_dir(view, deg.to_radians());
+        let at = c + u * (radius + BEZEL_W * 0.5);
+        painter.circle_filled(at, 6.5, BEZEL);
+        painter.text(at, Align2::CENTER_CENTER, label, font.clone(), color);
+    }
+}
+
+/// The segment `a`–`b` cut to the disc of `c` and `r`, if any of it lies
+/// inside.
+pub(crate) fn clip_segment(c: Pos2, r: f32, a: Pos2, b: Pos2) -> Option<[Pos2; 2]> {
+    let d = b - a;
+    let f = a - c;
+    let qa = d.dot(d);
+    if qa < 1e-9 {
+        return (f.length() <= r).then_some([a, b]);
+    }
+    let qb = 2.0 * f.dot(d);
+    let qc = f.dot(f) - r * r;
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc <= 0.0 {
+        return None;
+    }
+    let root = disc.sqrt();
+    let t0 = ((-qb - root) / (2.0 * qa)).max(0.0);
+    let t1 = ((-qb + root) / (2.0 * qa)).min(1.0);
+    (t0 < t1).then(|| [a + d * t0, a + d * t1])
+}
+
+/// The disc of `c` and `r` as a polygon fine enough for the map (64 sides),
+/// counter-clockwise on screen.
+fn disc_polygon(c: Pos2, r: f32) -> Vec<Pos2> {
+    (0..64)
+        .map(|i| {
+            let a = -(i as f32) / 64.0 * std::f32::consts::TAU;
+            c + vec2(a.cos(), a.sin()) * r
+        })
+        .collect()
+}
+
+/// A convex outline cut to the disc of `c` and `r` (Sutherland–Hodgman
+/// against `disc_polygon`); empty when it lies outside.
+pub(crate) fn clip_to_disc(points: Vec<Pos2>, c: Pos2, r: f32) -> Vec<Pos2> {
+    if points.iter().all(|p| p.distance(c) <= r) {
+        return points;
+    }
+    let edges = disc_polygon(c, r);
+    // inside: on the same side of each edge as the centre
+    let side = |a: Pos2, b: Pos2, p: Pos2| (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+    let mut out = points;
+    for i in 0..edges.len() {
+        let (a, b) = (edges[i], edges[(i + 1) % edges.len()]);
+        let centre = side(a, b, c).signum();
+        let input = std::mem::take(&mut out);
+        let n = input.len();
+        for j in 0..n {
+            let (p, q) = (input[j], input[(j + 1) % n]);
+            let (sp, sq) = (side(a, b, p) * centre, side(a, b, q) * centre);
+            if sp >= 0.0 {
+                out.push(p);
+            }
+            if (sp >= 0.0) != (sq >= 0.0) {
+                let t = sp / (sp - sq);
+                out.push(p + (q - p) * t);
+            }
+        }
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// The lettered grid of the sim you are on, cut to the disc and laid over the
+/// blocks, and the cell names in the middle of the cells big enough to
+/// hold them (at the default zoom too), in the colours of `grid_colors`.
+fn grid(painter: &egui::Painter, view: &View, rect: Rect, world: &World, (lines, names): (Color32, Color32)) {
+    let px = (CELL as f32) * view.ppm;
+    if px < 10.0 {
+        return;
+    }
+    let (disc_c, disc_r) = (view.center, radar_radius(rect));
+    let stroke = Stroke::new(1.0, lines);
+    let font = FontId::proportional((px * 0.34).clamp(8.0, 11.0));
+    let line = |a: Pos2, b: Pos2| {
+        if let Some(seg) = clip_segment(disc_c, disc_r, a, b) {
+            painter.line_segment(seg, stroke);
+        }
+    };
+    for r in world.regions.values().filter(|r| Some(r.handle) == world.main_region) {
+        let (ox, oy) = aurora_net::handle_to_origin(r.handle);
+        let (w, h) = (r.heightmap.size_x.max(256) as f64, r.heightmap.size_y.max(256) as f64);
+        let (ox, oy) = (ox as f64, oy as f64);
+        let bounds = Rect::from_points(&[
+            view.to_screen(ox, oy),
+            view.to_screen(ox + w, oy),
+            view.to_screen(ox + w, oy + h),
+            view.to_screen(ox, oy + h),
+        ]);
+        if !bounds.intersects(rect) {
+            continue;
+        }
+        let (cols, rows) = ((w / CELL).ceil() as usize, (h / CELL).ceil() as usize);
+        for c in 0..=cols {
+            let x = ox + (c as f64 * CELL).min(w);
+            line(view.to_screen(x, oy), view.to_screen(x, oy + h));
+        }
+        for row in 0..=rows {
+            let y = oy + (row as f64 * CELL).min(h);
+            line(view.to_screen(ox, y), view.to_screen(ox + w, y));
+        }
+        if px < 20.0 {
+            continue;
+        }
+        for c in 0..cols {
+            for row in 0..rows {
+                let x = ox + (c as f64 + 0.5) * CELL;
+                let y = oy + ((row as f64 + 0.5) * CELL).min(h);
+                let at = view.to_screen(x, y);
+                if at.distance(disc_c) > disc_r - 8.0 {
+                    continue;
+                }
+                let name = format!("{}{}", column_letters(c), rows - row);
+                painter.text(at, Align2::CENTER_CENTER, name, font.clone(), names);
+            }
+        }
+    }
+}
+
+/// Whether the pointer at `at` is over the radar (its disc or its bezel)
+/// in `rect`: past it, the transparent corners take no click, wheel or
+/// tooltip.
+pub(crate) fn on_disc(rect: Rect, at: Pos2) -> bool {
+    at.distance(rect.center()) <= radar_radius(rect) + BEZEL_W
+}
+
+/// Cut to the disc of `c` and `r` every shape painted on `painter`'s layer
+/// since `from` (`painter_len`): the contacts, the Combat markers and pings,
+/// their labels and the tracking beacon, so that nothing shows past the
+/// radar. A shape wholly inside is kept as it is, one wholly outside goes;
+/// the others are tessellated and their triangles cut, except text, which
+/// goes rather than being sliced.
+pub(crate) fn clip_painted(painter: &egui::Painter, from: usize, c: Pos2, r: f32) {
+    let ctx = painter.ctx();
+    let font_size = ctx.fonts(|f| f.font_image_size());
+    let options = ctx.tessellation_options(|o| *o);
+    let mut tess = egui::epaint::Tessellator::new(ctx.pixels_per_point(), options, font_size, Vec::new());
+    let layer = painter.layer_id();
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for idx in from..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(idx), |clipped| {
+                let shape = std::mem::replace(&mut clipped.shape, Shape::Noop);
+                clipped.shape = clip_shape(&mut tess, shape, c, r);
+            });
+        }
+    });
+}
+
+/// The length of `painter`'s layer: what `clip_painted` starts from.
+pub(crate) fn painter_len(painter: &egui::Painter) -> usize {
+    painter.ctx().graphics_mut(|g| g.entry(painter.layer_id()).next_idx().0)
+}
+
+fn clip_shape(tess: &mut egui::epaint::Tessellator, shape: Shape, c: Pos2, r: f32) -> Shape {
+    match shape {
+        Shape::Noop | Shape::Callback(_) => shape,
+        Shape::Vec(shapes) => Shape::Vec(shapes.into_iter().map(|s| clip_shape(tess, s, c, r)).collect()),
+        Shape::Mesh(mesh) => {
+            let bounds = mesh.calc_bounds();
+            let corners = [bounds.left_top(), bounds.right_top(), bounds.right_bottom(), bounds.left_bottom()];
+            if !mesh.is_empty() && corners.iter().all(|p| p.distance(c) <= r) {
+                return Shape::Mesh(mesh);
+            }
+            if mesh.is_empty() || bounds.distance_to_pos(c) > r {
+                return Shape::Noop;
+            }
+            Shape::mesh(clip_mesh(&mesh, c, r))
+        }
+        shape => {
+            let bounds = shape.visual_bounding_rect();
+            if !bounds.is_finite() || bounds.is_negative() {
+                return shape;
+            }
+            let corners = [bounds.left_top(), bounds.right_top(), bounds.right_bottom(), bounds.left_bottom()];
+            if corners.iter().all(|p| p.distance(c) <= r) {
+                return shape;
+            }
+            if bounds.distance_to_pos(c) > r || matches!(shape, Shape::Text(_)) {
+                return Shape::Noop;
+            }
+            let mut mesh = egui::epaint::Mesh::default();
+            tess.tessellate_shape(shape, &mut mesh);
+            Shape::mesh(clip_mesh(&mesh, c, r))
+        }
+    }
+}
+
+/// The triangles of `mesh` cut to the disc of `c` and `r`, their texture
+/// coordinates and colours carried along the cuts.
+pub(crate) fn clip_mesh(mesh: &egui::epaint::Mesh, c: Pos2, r: f32) -> egui::epaint::Mesh {
+    use egui::epaint::Vertex;
+    let mut out = egui::epaint::Mesh::with_texture(mesh.texture_id);
+    let edges = disc_polygon(c, r);
+    let side = |a: Pos2, b: Pos2, p: Pos2| (b - a).x * (p - a).y - (b - a).y * (p - a).x;
+    let lerp = |p: &Vertex, q: &Vertex, t: f32| {
+        let ch = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        Vertex {
+            pos: p.pos + (q.pos - p.pos) * t,
+            uv: p.uv + (q.uv - p.uv) * t,
+            color: Color32::from_rgba_premultiplied(
+                ch(p.color.r(), q.color.r()),
+                ch(p.color.g(), q.color.g()),
+                ch(p.color.b(), q.color.b()),
+                ch(p.color.a(), q.color.a()),
+            ),
+        }
+    };
+    let r2 = r * r;
+    let inside = |p: Pos2| (p - c).length_sq() <= r2;
+    // the corners of the triangle being cut, before and after each edge
+    let (mut poly, mut input) = (Vec::new(), Vec::new());
+    for tri in mesh.indices.as_chunks::<3>().0 {
+        // (the radar's prims are tens of thousands of triangles, cut at
+        // every frame it turns: no allocation for the ones that need no cut)
+        let (Some(a), Some(b), Some(d)) = (
+            mesh.vertices.get(tri[0] as usize),
+            mesh.vertices.get(tri[1] as usize),
+            mesh.vertices.get(tri[2] as usize),
+        ) else {
+            continue;
+        };
+        if inside(a.pos) && inside(b.pos) && inside(d.pos) {
+            let base = out.vertices.len() as u32;
+            out.vertices.extend([*a, *b, *d]);
+            out.indices.extend([base, base + 1, base + 2]);
+            continue;
+        }
+        // wholly past one side of the disc's square: nothing of it shows
+        let (lo, hi) = (a.pos.min(b.pos).min(d.pos), a.pos.max(b.pos).max(d.pos));
+        if hi.x < c.x - r || lo.x > c.x + r || hi.y < c.y - r || lo.y > c.y + r {
+            continue;
+        }
+        poly.clear();
+        poly.extend([*a, *b, *d]);
+        for i in 0..edges.len() {
+            let (a, b) = (edges[i], edges[(i + 1) % edges.len()]);
+            let centre = side(a, b, c).signum();
+            std::mem::swap(&mut poly, &mut input);
+            poly.clear();
+            let n = input.len();
+            for j in 0..n {
+                let (p, q) = (&input[j], &input[(j + 1) % n]);
+                let (sp, sq) = (side(a, b, p.pos) * centre, side(a, b, q.pos) * centre);
+                if sp >= 0.0 {
+                    poly.push(*p);
+                }
+                if (sp >= 0.0) != (sq >= 0.0) {
+                    poly.push(lerp(p, q, sp / (sp - sq)));
+                }
+            }
+            if poly.len() < 3 {
+                break;
+            }
+        }
+        if poly.len() < 3 {
+            continue;
+        }
+        let base = out.vertices.len() as u32;
+        for k in 1..poly.len() as u32 - 1 {
+            out.indices.extend([base, base + k, base + k + 1]);
+        }
+        out.vertices.extend_from_slice(&poly);
+    }
+    out
+}
+
+/// The window behind the radar: nothing past the disc, so that the world
+/// shows round it (no fill, no shadow, no border).
+pub(crate) fn frame(frame: egui::Frame) -> egui::Frame {
+    frame.fill(Color32::TRANSPARENT).shadow(egui::Shadow::NONE).stroke(Stroke::NONE)
+}
+
+/// A label on a dark plate, the middle of its bottom edge at `at`.
+fn chip(painter: &egui::Painter, at: Pos2, text: &str, color: Color32, font: &FontId) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_owned(), font.clone(), color);
+    let size = galley.size() + vec2(10.0, 4.0);
+    let rect = Rect::from_min_size(at - vec2(size.x * 0.5, size.y), size);
+    painter.rect_filled(rect, 0.0, PLATE);
+    painter.galley(rect.min + vec2(5.0, 2.0), galley, color);
+    rect
+}
+
+/// A height difference as the map writes it: "+312 m", "-40 m".
+pub(crate) fn height_text(dz: f32) -> String {
+    let sign = if dz >= 0.0 { "+" } else { "-" };
+    tr!("tactical-map-meters", value = format!("{sign}{:.0}", dz.abs()))
+}
+
+/// An avatar on the tactical map: a square in `color` (the mini-map's
+/// colour for it), a dark edge, a tag beside it. Past the level band it is
+/// hollow and its tag ends with its height difference; within the band, a
+/// small arrow says when it stands well above or below you.
+pub(crate) fn contact(painter: &egui::Painter, at: Pos2, r: f32, color: Color32, dz: Option<f32>, band: f32, tag: &str) -> Rect {
+    let s = r.clamp(3.5, 9.0);
+    let square = Rect::from_center_size(at, vec2(s * 2.0, s * 2.0));
+    let off_level = dz.is_some_and(|dz| dz.abs() > band);
+    if off_level {
+        painter.rect_stroke(square, 0.0, Stroke::new(2.0, color), egui::StrokeKind::Inside);
+    } else {
+        painter.rect_filled(square.expand(1.0), 0.0, OUTLINE);
+        painter.rect_filled(square, 0.0, color);
+        if let Some(dz) = dz.filter(|dz| dz.abs() > 3.0) {
+            let (tip, base) = if dz > 0.0 { (-1.0, 1.0) } else { (1.0, -1.0) };
+            let x = square.right() + 4.0;
+            let tri = vec![
+                pos2(x, at.y + tip * 4.0),
+                pos2(x + 3.5, at.y + base * 2.0),
+                pos2(x - 3.5, at.y + base * 2.0),
+            ];
+            painter.add(Shape::convex_polygon(tri, color, Stroke::NONE));
+        }
+    }
+    let mut label = tag.to_owned();
+    if let Some(dz) = dz.filter(|_| off_level) {
+        if !label.is_empty() {
+            label.push(' ');
+        }
+        label.push_str(&height_text(dz));
+    }
+    let mut area = square.expand(1.0);
+    if !label.is_empty() {
+        area = area.union(crate::ui::minimap::text_shadow(
+            painter,
+            pos2(square.right() + 9.0, at.y),
+            Align2::LEFT_CENTER,
+            &label,
+            10.0,
+            color,
+        ));
+    }
+    area
+}
+
+/// The tag of a contact: a friend's name, anyone else's distance from you.
+pub(crate) fn tag(friend: bool, name: impl FnOnce() -> String, pos: Vec3, me: Vec3) -> String {
+    if friend {
+        name()
+    } else {
+        tr!("tactical-map-meters", value = format!("{:.0}", (pos - me).length()))
+    }
+}
+
+/// You: a copper arrow along your heading (`yaw`, from the east, counter-
+/// clockwise), wherever the map is turned.
+pub(crate) fn me(painter: &egui::Painter, view: &View, at: (f64, f64), yaw: f32, r: f32) {
+    let c = view.to_screen(at.0, at.1);
+    let ahead = view.to_screen(at.0 + yaw.cos() as f64, at.1 + yaw.sin() as f64) - c;
+    let f = if ahead.length() > 1e-4 {
+        ahead.normalized()
+    } else {
+        vec2(0.0, -1.0)
+    };
+    let n = vec2(-f.y, f.x);
+    let s = r.clamp(5.0, 10.0) * 1.3;
+    let tip = c + f * s * 1.4;
+    let left = c - f * s + n * s;
+    let right = c - f * s - n * s;
+    let notch = c - f * s * 0.4;
+    painter.add(Shape::convex_polygon(vec![tip, left, notch], COPPER, Stroke::NONE));
+    painter.add(Shape::convex_polygon(vec![tip, notch, right], COPPER, Stroke::NONE));
+    painter.add(Shape::closed_line(vec![tip, left, notch, right], Stroke::new(1.5, CHALK)));
+}
+

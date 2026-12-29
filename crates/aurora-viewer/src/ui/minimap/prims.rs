@@ -824,6 +824,17 @@ struct Key {
     /// The largest side a prim can be built with on our region, past which
     /// a prim is scenery (`scenery`).
     largest: u32,
+    /// Highland (the tactical look, `highland_tactical`): how far above us
+    /// prims count, in metres (as bits): the map's own reach, or the
+    /// radar's level band.
+    above: u32,
+    /// How far below us (as bits): the map's own reach, or the radar's
+    /// depth limit (none: everything under us).
+    below: u32,
+    /// The radar leaves out the prims whose every face is see-through.
+    hide_clear: bool,
+    /// The radar draws every prim in the same neutral colour.
+    plain: bool,
 }
 
 impl Key {
@@ -835,6 +846,14 @@ impl Key {
             region.info.as_ref().map_or(20.0, |i| i.water_height).to_bits().hash(&mut h);
             water ^= h.finish();
         }
+        // Highland: the tactical look reaches its level band up and its
+        // depth limit (or everything) down
+        let t = &opts.highland_tactical;
+        let radar = super::highland_tactical::active(t);
+        let above = if radar { super::highland_tactical::band(t) } else { PRIM_MAX_VERT_DISTANCE };
+        let below = if radar { super::highland_tactical::below_reach(t) } else { PRIM_MAX_VERT_DISTANCE };
+        let plain = radar && !t.map_color_prims;
+        let hide_clear = radar && !t.map_show_invisible;
         Key {
             anchor,
             accents: Accents::of(opts),
@@ -842,6 +861,10 @@ impl Key {
             water,
             feather: feather.to_bits(),
             largest: world.prim_limits().max.to_bits(),
+            above: above.to_bits(),
+            below: below.to_bits(),
+            hide_clear,
+            plain,
         }
     }
 }
@@ -927,6 +950,7 @@ fn scenery(scale: Vec3, largest: f32) -> bool {
 /// unless it is ours or accented.
 fn sketches(world: &World, key: Key, around: Vec2, reach: f32, ppm: f32) -> Vec<Sketch> {
     let (accents, largest) = (key.accents, f32::from_bits(key.largest));
+    let (above, below) = (f32::from_bits(key.above), f32::from_bits(key.below));
     let agent_z = world.agent.position.z;
     let water: Vec<_> = world
         .regions
@@ -961,7 +985,11 @@ fn sketches(world: &World, key: Key, around: Vec2, reach: f32, ppm: f32) -> Vec<
             }
             (position, rotation) = (root.position + root.rotation * o.position, root.rotation * o.rotation);
         }
-        if (position.z - agent_z).abs() > PRIM_MAX_VERT_DISTANCE {
+        let rise = position.z - agent_z;
+        if rise > above || -rise > below {
+            continue;
+        }
+        if key.hide_clear && !singled && super::highland_tactical::invisible(o.te.as_deref()) {
             continue;
         }
         let Some(offset) = world.region_offset(o.key.region) else {
@@ -1047,7 +1075,11 @@ impl Outlines {
                     at: s.at.truncate(),
                     top,
                     shape,
-                    look: look(seen, key.accents, ppm),
+                    look: if key.plain {
+                        look(Seen { flags: 0, ..seen }, Accents::default(), ppm)
+                    } else {
+                        look(seen, key.accents, ppm)
+                    },
                     min_reach: if s.singled { MIN_REACH } else { 0.0 },
                     ground,
                 }
@@ -1212,8 +1244,14 @@ impl Prims {
             *self = Prims::default();
             return;
         };
-        let painter = ui.painter_at(rect);
+        let mut painter = ui.painter_at(rect);
         let feather = 1.0 / painter.pixels_per_point();
+        // Highland: the radar fades the prims to its block opacity and
+        // draws them as a shape, which the mini-map cuts to its disc
+        let radar = super::highland_tactical::active(&opts.highland_tactical);
+        if radar {
+            painter.set_opacity(super::highland_tactical::fill_opacity(&opts.highland_tactical));
+        }
         let mut key = Key::of(world, opts, anchor, feather);
         key.cut = cut_of(world.agent.position.z, self.outlines.as_ref().map(|o| o.key.cut));
         let revision = Revision::of(world);
@@ -1245,7 +1283,7 @@ impl Prims {
             return;
         };
         let frame = Frame::of(view, anchor, outlines.ppm);
-        if ui.is_enabled() && !as_shapes() {
+        if ui.is_enabled() && !as_shapes() && !radar {
             // from the renderer's buffers: nothing of them in the frame
             // but where they go
             self.shown = None;
@@ -1630,6 +1668,10 @@ mod tests {
                 water: 0,
                 feather: 1.0f32.to_bits(),
                 largest: world.prim_limits().max.to_bits(),
+                above: PRIM_MAX_VERT_DISTANCE.to_bits(),
+                below: PRIM_MAX_VERT_DISTANCE.to_bits(),
+                hide_clear: false,
+                plain: false,
             };
             Outlines::of(world, key, Revision::of(world), around, reach, 2.0, 1.0, Instant::now())
         }
@@ -1732,6 +1774,10 @@ mod tests {
                 water: 0,
                 feather: 1.0f32.to_bits(),
                 largest: crate::build::MAX_PRIM_SCALE.to_bits(),
+                above: PRIM_MAX_VERT_DISTANCE.to_bits(),
+                below: PRIM_MAX_VERT_DISTANCE.to_bits(),
+                hide_clear: false,
+                plain: false,
             };
             let far_out = Outlines::of(&world, key, Revision::default(), around, 60.0, 0.125, 1.0, Instant::now());
             assert!(far_out.marks.is_empty());

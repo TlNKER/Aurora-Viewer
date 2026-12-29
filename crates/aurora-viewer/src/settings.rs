@@ -5669,6 +5669,76 @@ pub struct MapSettings {
     pub world_region_borders: bool,
     /// ShowBanLines: 0 hidden, 1 on collision, 2 on proximity.
     pub ban_lines: u8,
+    /// Highland: the tactical look of the mini-map and its settings
+    /// (`ui/minimap/highland_tactical.rs`).
+    pub highland_tactical: HighlandTactical,
+}
+
+/// Highland: the mini-map's tactical look (the Vulpex viewer's radar):
+/// which look is chosen, what the radar shows and how it looks.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HighlandTactical {
+    /// The mini-map is the round radar instead of the regular map.
+    pub enabled: bool,
+    /// How far above and below you blocks and avatars count as your level (m).
+    pub level_band: f32,
+    /// Stop drawing the prims more than `map_below_limit` metres under you.
+    pub map_limit_below: bool,
+    /// The depth, in metres, from which `map_limit_below` stops drawing.
+    pub map_below_limit: f32,
+    /// Draw the objects whose every face is see-through.
+    pub map_show_invisible: bool,
+    /// Say at the bottom of the radar how far the other levels are.
+    pub map_levels: bool,
+    /// Hide the residents `hide_height` metres or more above or below you.
+    pub hide_far_height: bool,
+    pub hide_height: f32,
+    /// The prims in the mini-map's colours (else one neutral gray).
+    pub map_color_prims: bool,
+    /// How solid the radar's ground is, 0.1..1.
+    pub map_background: f32,
+    /// How solid the fills of the prims are, 0.2..1.
+    pub map_fill_opacity: f32,
+    /// The ground only over the sim you are on.
+    pub map_clear_outside: bool,
+    /// The lettered grid, its opacity and colour.
+    pub map_grid: bool,
+    pub map_grid_opacity: f32,
+    pub map_grid_color: Rgba,
+    /// The range rings, their opacity and colour.
+    pub map_rings: bool,
+    pub map_rings_opacity: f32,
+    pub map_rings_color: Rgba,
+    /// Friends' names and the others' distance beside them.
+    pub map_names: bool,
+}
+
+impl Default for HighlandTactical {
+    fn default() -> Self {
+        use crate::ui::minimap::highland_tactical as t;
+        HighlandTactical {
+            enabled: false,
+            level_band: t::LEVEL_BAND,
+            map_limit_below: false,
+            map_below_limit: t::BELOW_LIMIT,
+            map_show_invisible: false,
+            map_levels: true,
+            hide_far_height: false,
+            hide_height: t::HIDE_HEIGHT,
+            map_color_prims: true,
+            map_background: t::BACKGROUND_OPACITY,
+            map_fill_opacity: t::FILL_OPACITY,
+            map_clear_outside: true,
+            map_grid: true,
+            map_grid_opacity: t::GRID_OPACITY,
+            map_grid_color: t::OVERLAY_COLOR,
+            map_rings: true,
+            map_rings_opacity: t::RINGS_OPACITY,
+            map_rings_color: t::OVERLAY_COLOR,
+            map_names: true,
+        }
+    }
 }
 
 impl Default for MapSettings {
@@ -5704,6 +5774,7 @@ impl Default for MapSettings {
             world_sectors: true,
             world_region_borders: true,
             ban_lines: 1,
+            highland_tactical: HighlandTactical::default(),
         }
     }
 }
