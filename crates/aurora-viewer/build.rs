@@ -78,8 +78,15 @@ fn windows_resources() {
     // logo with a DLSS badge
     let dlss = std::env::var_os("CARGO_FEATURE_DLSS").is_some();
     let icon_name = if dlss { "highland-dlss.ico" } else { "highland.ico" };
-    let icon = Path::new(&manifest).join("../../assets/branding").join(icon_name);
-    println!("cargo:rerun-if-changed={}", icon.display());
+    // The path lands in the generated .rc, and an absolute one makes that file
+    // differ from one checkout to the next. MSVC's rc.exe runs in the crate's
+    // folder and takes a relative one; windres (GNU) runs elsewhere and would
+    // look there first, so it keeps the absolute one.
+    let relative = format!("../../assets/branding/{icon_name}");
+    let absolute = Path::new(&manifest).join(&relative).display().to_string();
+    println!("cargo:rerun-if-changed={absolute}");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let icon = if msvc { relative.as_str() } else { absolute.as_str() };
 
     let display = std::env::var("DEP_AURORA_VERSION_DISPLAY").expect("aurora-version's build script supplies the version");
     let numeric = std::env::var("DEP_AURORA_VERSION_NUMERIC").expect("aurora-version's build script supplies the version");
@@ -91,7 +98,7 @@ fn windows_resources() {
         .fold(0u64, |acc, part| (acc << 16) | part.parse::<u64>().unwrap_or(0).min(0xFFFF));
 
     let mut res = winresource::WindowsResource::new();
-    res.set_icon(&icon.to_string_lossy())
+    res.set_icon(icon)
         .set("ProductName", "Highland")
         .set("FileDescription", if dlss { "Highland DLSS" } else { "Highland" })
         .set("OriginalFilename", if dlss { "highland-dlss.exe" } else { "Highland.exe" })

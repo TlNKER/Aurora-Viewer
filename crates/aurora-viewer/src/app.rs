@@ -4266,7 +4266,10 @@ impl App {
                 if matches!(cmd, NetCommand::ObjectRelease { .. }) {
                     crate::demo::hud::preserve_touch_transform(&self.world, &mut ev);
                 }
-                if let NetEvent::InventoryContents(contents) | NetEvent::InventoryTreeFetched { result: Ok(contents), .. } = &mut ev {
+                if let NetEvent::InventoryContents(contents)
+                | NetEvent::InventoryUdpContents(contents)
+                | NetEvent::InventoryTreeFetched { result: Ok(contents), .. } = &mut ev
+                {
                     for c in contents {
                         // the synthetic listing of its folder keeps the offered item
                         if let Some(offer) = self.world.inventory.items.get(&crate::demo::DEMO_OFFER)
@@ -9333,7 +9336,7 @@ impl App {
             }
             let folder_reply = matches!(
                 &ev,
-                NetEvent::InventoryContents(_) | NetEvent::InventoryTreeFetched { result: Ok(_), .. }
+                NetEvent::InventoryContents(_) | NetEvent::InventoryUdpContents(_) | NetEvent::InventoryTreeFetched { result: Ok(_), .. }
             );
             // (`sent`: when the session read the datagram, the time its
             // motion starts from)
@@ -13723,6 +13726,15 @@ impl App {
         self.poll_inventory_offers();
         self.world.inventory.trash_origins.poll();
         self.net_profile.events_left(self.net.events.len());
+        // an unfinished host bake follows its avatar to another simulator even
+        // when nothing rebuilds its faces (a rebake held back, an appearance
+        // not sent again); before the answers, so that the old region's late
+        // "missing" does not count
+        let world = &self.world;
+        self.scene.textures.retarget_host_bakes(|avatar| world.avatar_host_region(*avatar));
+        for told in self.world.take_host_images() {
+            self.scene.textures.host_image_told(told);
+        }
         let corrections = self.world.agent.take_corrections();
         if corrections.count > 0 {
             aurora_net::transition::step(|| format!("position of our avatar corrected by {:.2} m", corrections.largest));
@@ -15357,6 +15369,8 @@ impl App {
                 self.scene.parts.lap(Part::ExtrasLand, t_part);
                 self.scene.lens_lights = self.lens_draws_discs();
                 self.scene.build_lists(&mut gfx.renderer, &cull, self.settings.shadows);
+                let glows = self.placed_glows();
+                self.scene.add_bokeh_lights(&mut gfx.renderer, &cull, &glows);
                 // the poser's subject drawn as meshes or not (an impostor, a
                 // jelly doll, first person): its part falls back to the bones
                 self.ik_editor
@@ -15513,6 +15527,9 @@ impl App {
             let texture_budget = self.texture_budget_bytes(&gfx.renderer.info);
             self.scene
                 .stream(&mut gfx.renderer, &self.net, &self.world, texture_budget, frame_time);
+            if let Some(wants) = self.scene.textures.take_host_wants() {
+                self.send(NetCommand::SyncHostImages(wants));
+            }
             texture_frame = Some(frame_time);
         } else {
             let texture_budget = self.texture_budget_bytes(&gfx.renderer.info);
@@ -24581,6 +24598,9 @@ impl App {
                     crate::demo::conv_options::force(&mut conversation_options);
                 }
                 ui::chat::conversation_options::publish(conversation_options);
+                // PlainTextChatHistory, for the Lines style's lines
+                // (AURORA_CHAT_PLAIN_TEXT=0|1: for the run, nothing saved)
+                self.chat_ui.plain_text = ui::chat::conversation_options::plain_text_override().unwrap_or(conversation_options.plain_text);
                 // FSOpenIMContainerOnOfflineMessage
                 if std::mem::take(&mut self.world.social.offline_ims) && conversation_options.open_on_offline {
                     crate::ui::notifications::open_conversations(&ctx, &mut open);
