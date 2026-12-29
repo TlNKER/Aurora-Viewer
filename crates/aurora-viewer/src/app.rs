@@ -597,9 +597,10 @@ impl RightGesture {
 /// Highland: greet with "Enjoy Highland!" only, not the grid message and "Welcome, name".
 const HIGHLAND_LOGIN_GREETING: bool = true;
 /// Highland: immersive mode shows the name tags, has only its Leave button
-/// (no name tag or HUD buttons; the HUDs stay as Show HUDs has them), and
-/// the viewer starts in it once in the world.
+/// (no name tag or HUD buttons; the HUDs stay as Show HUDs has them).
 const HIGHLAND_IMMERSIVE: bool = true;
+/// Highland: whether the world opens in immersive mode.
+const HIGHLAND_START_IMMERSIVE: bool = false;
 
 /// SL timings (llviewerinput.cpp): double-tap window / nudge phase, auto-fly.
 const NUDGE_TIME: f32 = 0.25;
@@ -15326,7 +15327,7 @@ impl App {
                 self.world.notifications.started = true;
                 self.camera.snap();
                 // Highland: the world opens in immersive mode
-                if HIGHLAND_IMMERSIVE && !self.interface.immersive && !self.highland_chat() {
+                if HIGHLAND_START_IMMERSIVE && !self.interface.immersive && !self.highland_chat() {
                     self.toggle_immersive();
                 }
                 // the loading screen fades out over the world
@@ -16248,6 +16249,14 @@ impl App {
         ui::fonts::preview::release_unused(&self.egui_ctx);
         let tearoff_release = self.outside_frame_start(event_loop, &gfx.window, &mut gfx.renderer);
         let mut raw = gfx.egui_state.take_egui_input(&gfx.window);
+        // Highland: a minimized window keeps the screen of its last frame.
+        // Without the system's title bar (Top bar in the title bar), Windows
+        // reports the small size of the minimized window instead of none,
+        // and the windows inside (Conversations) were shrunk and moved into
+        // it, and kept there once restored
+        if gfx.window.is_minimized().unwrap_or(false) {
+            raw.screen_rect = None;
+        }
         let own_title_bar = crate::title_bar::follow(&gfx.window, crate::title_bar::wanted(&self.settings));
         ui::title_bar::begin(&self.egui_ctx, own_title_bar);
         raw.safe_area_insets = Some(ui::title_bar::insets(own_title_bar, matches!(self.screen, Screen::World)));
