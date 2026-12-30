@@ -32,6 +32,12 @@ fn main() {
             for symbol in ["NvOptimusEnablement", "AmdPowerXpressRequestHighPerformance"] {
                 println!("cargo:rustc-link-arg-bin=aurora-viewer=/EXPORT:{symbol},DATA");
             }
+            // Highland: 8 MB for the main thread instead of Windows' 1 MB.
+            // Highland's settings and windows are larger than Aurora's, and
+            // the start (the settings, then the app, built on the main
+            // thread's stack) ran out of its 1 MB: a stack overflow
+            // (0xC00000FD) at every start, 2026-12-29
+            println!("cargo:rustc-link-arg-bin=aurora-viewer=/STACK:8388608");
         }
     }
 }
