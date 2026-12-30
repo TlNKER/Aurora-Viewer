@@ -940,7 +940,7 @@ mod tests {
     }
 
     #[test]
-    fn the_real_minimap_closes_only_while_visible_including_in_mouselook() {
+    fn the_real_minimap_never_closes_with_the_close_keys() {
         use crate::ui::widgets::{HideKeep, hide_windows};
         let world = crate::world::World::new(std::sync::Arc::new(crate::scene::avatar::AvatarLibrary::load()));
         let p = crate::theme::Theme::default().palette();
@@ -952,7 +952,8 @@ mod tests {
             detached: false,
         };
         for keep in [None, Some(HideKeep::Mouselook), Some(HideKeep::Chat), Some(HideKeep::None)] {
-            let visible = matches!(keep, None | Some(HideKeep::Mouselook));
+            // Highland: only Ctrl+Shift+M closes the map, shown or hidden
+            let visible = false;
             for mods in [egui::Modifiers::COMMAND, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT] {
                 let mut frames = Frames::new();
                 let mut map = crate::ui::minimap::MiniMap::default();

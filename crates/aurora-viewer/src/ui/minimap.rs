@@ -59,6 +59,8 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+/// Highland: Ctrl+W and Ctrl+Shift+W leave the mini-map open.
+const HIGHLAND_MAP_KEEPS_OFF_CLOSE_KEY: bool = true;
 pub(crate) mod highland_tactical;
 mod prims;
 pub use prims::alternate as alternate_prims;
@@ -1432,13 +1434,17 @@ impl MiniMap {
             opts.mini_locked,
             true,
             |ui| {
-                // The Legacy Viewer closes the frontmost visible floater, including
-                // LLFloaterMap in mouselook. A map hidden with the UI is kept open.
-                if super::close_key::take(ctx, id) {
-                    *open = false;
-                    return;
+                // Highland: Close Window (Ctrl+W) and Close All (Ctrl+Shift+W)
+                // pass the mini-map by; only its own toggle (Ctrl+Shift+M)
+                // closes it. The Legacy Viewer closed it as the frontmost
+                // floater.
+                if !HIGHLAND_MAP_KEEPS_OFF_CLOSE_KEY {
+                    if super::close_key::take(ctx, id) {
+                        *open = false;
+                        return;
+                    }
+                    super::close_key::shown(ctx, id);
                 }
-                super::close_key::shown(ctx, id);
                 let size = ui.available_size().max(vec2(60.0, 60.0));
                 actions = self.draw(ui, p, world, tiles, cam, opts, size, true);
             },

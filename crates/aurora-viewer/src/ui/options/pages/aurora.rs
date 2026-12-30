@@ -922,6 +922,11 @@ fn highland_minimap(cx: &mut Cx) {
             cx.color(tr!("highland-minimap-rings-color"), "", &field!(maps.highland_tactical.map_rings_color));
             cx.greyed(off);
             cx.toggle(tr!("tactical-map-names"), tr!("tactical-map-names-help"), &field!(maps.highland_tactical.map_names));
+            cx.toggle(
+                tr!("highland-minimap-cell-range"),
+                tr!("highland-minimap-cell-range-help"),
+                &field!(maps.highland_tactical.map_cell_range),
+            );
         });
     });
 }

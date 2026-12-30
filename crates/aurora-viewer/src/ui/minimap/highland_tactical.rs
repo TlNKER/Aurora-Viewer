@@ -436,7 +436,12 @@ impl Cache {
             .map_or(256, |r| r.heightmap.size_y.max(256));
         let small = FontId::proportional(10.0);
         let range = tr!("tactical-map-meters", value = format!("{:.0}", radius / view.ppm.max(1e-3)));
-        let mut line = format!("{} · {range}", cell_name(me.x, me.y, size_y));
+        // (Highland: the cell and the range only where chosen)
+        let mut line = if cfg.map_cell_range {
+            format!("{} · {range}", cell_name(me.x, me.y, size_y))
+        } else {
+            String::new()
+        };
         // the other levels on the same chip: one line, not a stack
         if cfg.map_levels {
             let band = band(cfg);
@@ -454,15 +459,21 @@ impl Cache {
                 *nearest = Some(nearest.map_or(gap, |n| n.min(gap)));
             }
             if let Some(d) = above {
-                line.push_str("   ");
+                if !line.is_empty() {
+                    line.push_str("   ");
+                }
                 line.push_str(&tr!("tactical-map-build-up", distance = format!("{d:.0}")));
             }
             if let Some(d) = below {
-                line.push_str("   ");
+                if !line.is_empty() {
+                    line.push_str("   ");
+                }
                 line.push_str(&tr!("tactical-map-build-down", distance = format!("{d:.0}")));
             }
         }
-        chip(painter, pos2(c.x, c.y + radius - 4.0), &line, CHALK, &small);
+        if !line.is_empty() {
+            chip(painter, pos2(c.x, c.y + radius - 4.0), &line, CHALK, &small);
+        }
     }
 }
 

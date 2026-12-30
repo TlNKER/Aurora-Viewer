@@ -5720,6 +5720,8 @@ pub struct HighlandTactical {
     pub map_rings_color: Rgba,
     /// Friends' names and the others' distance beside them.
     pub map_names: bool,
+    /// Your grid cell and the radar's range on the chip at its bottom.
+    pub map_cell_range: bool,
 }
 
 impl Default for HighlandTactical {
@@ -5745,6 +5747,7 @@ impl Default for HighlandTactical {
             map_rings_opacity: t::RINGS_OPACITY,
             map_rings_color: t::OVERLAY_COLOR,
             map_names: true,
+            map_cell_range: true,
         }
     }
 }
