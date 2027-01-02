@@ -64,6 +64,7 @@ fn held_size(held: Option<[u32; 2]>, wanted: [u32; 2], button_down: bool) -> [u3
 
 impl SecondCameraUi {
     /// Show the window, when `open`; returns the picture to draw, if any.
+    /// `preparing`: that picture is still to come.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -71,6 +72,7 @@ impl SecondCameraUi {
         open: &mut bool,
         camera: &mut SecondCamera,
         unavailable: Option<Unavailable>,
+        preparing: bool,
     ) -> Option<Picture> {
         if !*open {
             self.size = None;
@@ -104,6 +106,16 @@ impl SecondCameraUi {
                         egui::Label::new(egui::RichText::new(text).color(p.muted)).wrap_mode(egui::TextWrapMode::Wrap),
                     );
                     return None;
+                }
+                if preparing {
+                    let text = aurora_i18n::tr!("ui-appearance-portrait-preparing");
+                    ui.put(
+                        rect.shrink(24.0),
+                        egui::Label::new(egui::RichText::new(text).color(p.muted))
+                            .wrap_mode(egui::TextWrapMode::Wrap)
+                            .selectable(false)
+                            .sense(egui::Sense::hover()),
+                    );
                 }
                 aurora_render::second_view::paint_mirrored(ui, rect, mirrored);
                 if response.dragged_by(egui::PointerButton::Primary) {

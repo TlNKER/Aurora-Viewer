@@ -817,7 +817,7 @@ fn open_conversations(ctx: &egui::Context, panels: &mut Panels, chat: &mut crate
             chat.contacts = false;
         }
     }
-    crate::ui::widgets::open_floater(ctx, "conversations", &mut panels.chat);
+    chat.open_asked(ctx, &mut panels.chat);
 }
 
 /// The skin's toolbar without the Conversations button, for the dock: the

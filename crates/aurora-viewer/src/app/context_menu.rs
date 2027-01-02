@@ -1,7 +1,8 @@
 // Original copyright notices of the code this file ports or follows, from the
 // Second Life viewer and Firestorm sources (indra/):
 //   llui/llfloater.cpp, llui/llfloater.h, llui/llfloaterreg.cpp,
-//   llui/llfloaterreg.h, newview/llfloatersidepanelcontainer.cpp,
+//   llui/llfloaterreg.h, newview/llavataractions.cpp,
+//   newview/llfloatersidepanelcontainer.cpp,
 //   newview/llfloatersidepanelcontainer.h, newview/llfloaterworldmap.cpp,
 //   newview/llfloaterworldmap.h, newview/llinspectavatar.cpp,
 //   newview/llinspectavatar.h, newview/llinventoryfunctions.cpp,
@@ -12,7 +13,9 @@
 //   newview/llweb.h
 //     Copyright (C) 2010-2014, Linden Research, Inc.
 //     originally LGPL 2.1 only
-//     with changes by Kitty Barnett (RLVa:KB, build, edit and fartouch checks)
+//     with changes by Kitty Barnett (RLVa:KB, build, edit, fartouch and
+//     @share checks) and Ansariel Hiller (FS:Ansariel, no Share under
+//     @showinv)
 //   newview/fsfloaterplacedetails.cpp, newview/fsfloaterplacedetails.h
 //     Copyright (c) 2012 Ansariel Hiller @ Second Life
 //     originally LGPL 2.1 only
@@ -54,6 +57,31 @@ pub(super) struct UrlConfirm {
 }
 
 impl App {
+    /// "Share" on a resident (LLAvatarActions::share,
+    /// indra/newview/llavataractions.cpp): the inventory is shown in front,
+    /// to drag from it what to give. `conversation` opens theirs too, which
+    /// takes the drop and says so ("share_alert"); a profile takes it
+    /// itself. RLVa's `@share` refuses it first, and `@showinv` leaves
+    /// everything closed.
+    pub(super) fn share_with(&mut self, id: Uuid, conversation: bool) {
+        if !self.world.rlva.allows("share", &id.to_string()) {
+            self.world
+                .system_notice(aurora_i18n::tr!("rlva-blocked"), crate::world::notice_topics::Topic::Warning);
+            return;
+        }
+        if self.world.rlva.has("showinv") {
+            return;
+        }
+        if conversation {
+            self.open_conversation_to_type(id);
+            // (none was opened under `@startim`)
+            if self.world.social.has_session(&id) {
+                self.world.conversation_hint(id, aurora_i18n::tr!("ui-chat-share-drag-here"));
+            }
+        }
+        ui::widgets::show_floater(&self.egui_ctx, "inventory", &mut self.panels.inventory);
+    }
+
     /// Open a web link already checked (`open_web_link`) where the browser
     /// choice sends it: the system browser, the Marketplace window for a
     /// Marketplace page, else the Web browser window, shown and brought to
@@ -66,8 +94,10 @@ impl App {
         if system {
             self.egui_ctx.open_url(egui::OpenUrl::new_tab(url));
         } else if marketplace_url {
+            self.photo_window_waits();
             self.marketplace_ui.open(Some(url));
         } else {
+            self.photo_window_waits();
             self.web_browser_ui.go_to(&url);
             let window = ui::web_browser::WINDOW;
             ui::widgets::open_floater(&self.egui_ctx, window, &mut self.panels.web_browser);
@@ -85,6 +115,33 @@ impl App {
     /// A web link whose text names another site, `says`.
     fn open_named_link(&mut self, url: String, says: String) {
         self.gate_web_link(url, None, false, Some(says));
+    }
+
+    /// The question a link asks before it opens (`gate_web_link`), and its
+    /// answer: over the world, and over the photo mode, where a scripted
+    /// object's "Open link" is clicked too.
+    pub(super) fn link_question(&mut self, ctx: &egui::Context, p: &crate::theme::Palette) {
+        if let Some(ask) = self.url_confirm.as_mut()
+            && let Some(yes) =
+                ui::context::external_link_confirm(ctx, p, &ask.url, &mut ask.dont_warn, ask.danger, ask.launch, ask.says.as_deref())
+            && let Some(ask) = self.url_confirm.take()
+        {
+            let UrlConfirm {
+                url,
+                dont_warn,
+                entry,
+                launch,
+                ..
+            } = ask;
+            if yes {
+                // (the system browser's question has no such box)
+                if dont_warn && !launch {
+                    self.settings.warn_external_links = false;
+                    self.settings.save();
+                }
+                self.route_web_link(url, entry);
+            }
+        }
     }
 
     /// A link a built-in browser's page opened in a new window after a press
@@ -1075,6 +1132,7 @@ impl App {
                 self.set_partial_block(owner, crate::world::partial_blocks::Part::Sound(flag), blocked)
             }
             CtxAction::InviteToGroup(id) => self.group_profile_ui.invite.choose_group(vec![id]),
+            CtxAction::Share(id) => self.share_with(id, true),
             CtxAction::GiveCallingCard(id) => self.world.offer_calling_card(id),
             CtxAction::ToggleBlockObject { id, name } => {
                 if let Err(e) = self.world.toggle_block_object(id, &name) {
@@ -1095,7 +1153,10 @@ impl App {
                     self.flush_build();
                 }
             }
-            CtxAction::Inspect(id) => self.inspect_object(id),
+            CtxAction::Inspect(id) => {
+                self.photo_window_waits();
+                self.inspect_object(id);
+            }
             CtxAction::InspectAvatar(id) => self.inspect_avatar(id),
             CtxAction::Derender { id, permanent } => self.derender(id, permanent),
 
@@ -1258,6 +1319,7 @@ impl App {
             }
             CtxAction::ShowPlaceInfo(region, pos) => {
                 if let Some(region) = self.grid_region(&region) {
+                    self.photo_window_waits();
                     self.show_place_profile(crate::world::place_details::Source::Link { region, pos });
                 }
             }
@@ -1267,14 +1329,23 @@ impl App {
                 };
                 // LLWorldMapHandler::handle: trackURL, then the map opens
                 // centred on the place ("center")
+                self.photo_window_waits();
                 self.world.map.show_region(&region, pos);
                 self.show_world_map();
             }
-            CtxAction::TeleportToPlace(region, pos) if self.settings.confirm_teleports => self.place_confirm = Some((region, pos, false)),
+            CtxAction::TeleportToPlace(region, pos) if self.settings.confirm_teleports => {
+                self.photo_window_waits();
+                self.place_confirm = Some((region, pos, false));
+            }
             CtxAction::TeleportToPlace(region, pos) => {
                 self.teleport_to_location(region, pos);
             }
-            CtxAction::AppLink(link) => self.run_app_link(link),
+            CtxAction::AppLink(link) => {
+                if link.opens_window() {
+                    self.photo_window_waits();
+                }
+                self.run_app_link(link);
+            }
             CtxAction::PageChat { channel, text } => self.ask_page_chat(channel, &text),
             CtxAction::OpenUrl(url) => self.open_web_link(url, None),
             CtxAction::OpenNamedLink { url, says } => self.open_named_link(url, says),
