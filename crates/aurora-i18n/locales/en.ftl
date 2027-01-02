@@ -17913,6 +17913,8 @@ highland-add-to-all-outfits = Add to all outfits
 highland-second-camera-mirror = Mirror the picture
 highland-chat-marks = Bold, underline and italics in chat
 highland-chat-marks-help = Text written *like this*, _like this_ or /like this/ shows bold, underlined or in italics, without its marks. Only on your screen: others see what was typed.
+highland-start-immersive = Start in immersive mode
+highland-start-immersive-help = The world opens in immersive mode after logging in, the interface hidden. Leave it with its Leave button or the immersive shortcut.
 highland-remove-from-all-outfits = Remove from all outfits
 highland-all-outfits-added = Added to { $count ->
     [one] 1 outfit

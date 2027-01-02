@@ -1280,6 +1280,9 @@ pub struct Settings {
     /// Preferences › Highland › World and interface › Interface.
     #[serde(default = "highland_true")]
     pub highland_chat_marks: bool,
+    /// Highland: the world opens in immersive mode after login.
+    /// Preferences › Highland › World and interface › Interface.
+    pub highland_start_immersive: bool,
     /// The order of the Appearance outfits (FSOutfitListSortOrder and
     /// OutfitGallerySortOrder, saved like them).
     pub appearance_outfit_sort: crate::world::outfit_folders::Sort,
@@ -3308,6 +3311,7 @@ impl Default for Settings {
             appearance_tab: 0,
             highland_ctrl_o_gallery: false,
             highland_chat_marks: true,
+            highland_start_immersive: false,
             appearance_outfit_sort: Default::default(),
             show_ao: false,
             ao: Default::default(),

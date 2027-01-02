@@ -604,8 +604,6 @@ const HIGHLAND_LOGIN_GREETING: bool = true;
 /// Highland: immersive mode shows the name tags, has only its Leave button
 /// (no name tag or HUD buttons; the HUDs stay as Show HUDs has them).
 const HIGHLAND_IMMERSIVE: bool = true;
-/// Highland: whether the world opens in immersive mode.
-const HIGHLAND_START_IMMERSIVE: bool = false;
 
 /// SL timings (llviewerinput.cpp): double-tap window / nudge phase, auto-fly.
 const NUDGE_TIME: f32 = 0.25;
@@ -15626,8 +15624,9 @@ impl App {
                 self.screen = Screen::World;
                 self.world.notifications.started = true;
                 self.camera.snap();
-                // Highland: the world opens in immersive mode
-                if HIGHLAND_START_IMMERSIVE && !self.interface.immersive && !self.highland_chat() {
+                // Highland: the world opens in immersive mode, if chosen
+                // (Preferences › Highland › World and interface)
+                if self.settings.highland_start_immersive && !self.interface.immersive && !self.highland_chat() {
                     self.toggle_immersive();
                 }
                 // the loading screen fades out over the world
@@ -23595,6 +23594,8 @@ impl App {
                         .iter()
                         .any(|k| k.starts_with(ui::toolbar::shortcuts::BLOCK));
                 ui::toolbar::structure::highland_set_immersive_only(&ctx, immersive_only);
+                // (the top bar kept in immersive mode when it is the title bar, below)
+                let highland_immersive_top = self.interface.immersive && !self.camera.mouselook() && !self.highland_chat();
                 if immersive_only {
                     chrome.bottom = true;
                 }
@@ -23870,6 +23871,11 @@ impl App {
                 let lock_suspended = self.toolbar_ui.suspend_lock(&ctx, toolbar_settings, own_title_bar);
                 let chat_edge = toolbar_settings.location("bar_chat", bar_layout);
                 if self.chat_ui.in_use() && chat_edge == Some(ui::toolbar::Bar::Top) {
+                    chrome.top = true;
+                }
+                // Highland: with the top bar in the window's title bar,
+                // immersive mode keeps it: it is the window's title bar too
+                if own_title_bar && highland_immersive_top {
                     chrome.top = true;
                 }
                 if self.chat_ui.focus_request

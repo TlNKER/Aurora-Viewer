@@ -487,6 +487,12 @@ pub fn page(cx: &mut Cx, tab: usize) {
                     tr!("highland-chat-marks-help"),
                     &field!(highland_chat_marks),
                 );
+                // Highland: log in straight into immersive mode, or not
+                cx.toggle(
+                    tr!("highland-start-immersive"),
+                    tr!("highland-start-immersive-help"),
+                    &field!(highland_start_immersive),
+                );
                 look(
                     cx,
                     tr!("ui-options-aurora-restart-alert"),
